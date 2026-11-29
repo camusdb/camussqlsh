@@ -156,7 +156,14 @@ if (connected is null)
 
 // Tell the user where and how they connected, unless they're scripting with -e/-f (keep stdout clean).
 if (!nonInteractive)
+{
+    // The first interactive start shows the pyramid art above the connection line. Full-screen mode
+    // clears the terminal at once, so it does not show the art and does not use up the one showing.
+    if (!tuiMode)
+        await PyramidBanner.ShowOnce();
+
     ConnectionSetup.WriteBanner(connectionString, opts.ReadOnly);
+}
 
 // Set only for --format json|yaml, which is refused above outside -e and -f.
 ResultWriter resultWriter = new(outputFormat == OutputFormat.Table

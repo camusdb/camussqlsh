@@ -43,6 +43,10 @@ internal static class UserPaths
     // The text of every TUI tab. It takes the place of query.sql, which a first start with tabs reads.
     internal static string TuiTabsPath => Path.Combine(StateDirectory(), "tui-tabs.json");
 
+    // An empty file that records that the pyramid art greeted this user once. Deleting it shows the art
+    // again on the next interactive start.
+    internal static string PyramidShownPath => Path.Combine(StateDirectory(), "cli-pyramid-shown");
+
     /// <summary>
     /// Creates the state directory with owner-only permissions (0700) on Unix, so the files
     /// inside are unreadable to other local users no matter what mode they themselves get.
