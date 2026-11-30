@@ -23,6 +23,10 @@ Without a database name, use `use <database>` to select one.
   `Protocol=grpc` or `Protocol=rest` to use one transport only.
 - `-c` accepts every key of the .NET driver. See the
   [.NET driver documentation](https://camusdb.github.io/docs/dotnet-driver/).
+- A database argument with `-c` is the same as `Database=` in the connection string. It can come
+  before or after `-c`: `camus-cli northwind -c "Endpoint=…"`. When `-c` also has `Database=` with
+  another name, the shell stops with exit status `1` and names both. Case is not important:
+  `Northwind` and `northwind` are one database.
 
 ## A list of nodes
 

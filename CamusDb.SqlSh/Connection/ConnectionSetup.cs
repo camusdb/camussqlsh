@@ -21,6 +21,13 @@ internal static class ConnectionSetup
     // Opens the first connection that works. Returns null after it reports the failure.
     internal static async Task<(CamusConnection Connection, string ConnectionString)?> ConnectAsync(Options opts, bool promptForPassword)
     {
+        // Before the password prompt: the user must fix the command line first.
+        if (DatabaseArgumentConflict(opts.ConnectionSource, opts.Database) is { } conflict)
+        {
+            Console.Error.WriteLine(conflict);
+            return null;
+        }
+
         // Credentials come from the flags, then the environment. A user given without a password is
         // prompted for one (silently skipped when stdin is piped, so scripts aren't left hanging on a
         // prompt nobody can answer). The password is exchanged for a short-lived token by the driver on
@@ -105,7 +112,8 @@ internal static class ConnectionSetup
 
         if (!string.IsNullOrEmpty(opts.ConnectionSource))
         {
-            string cs = WithCredentials(EnsureDatabase(opts.ConnectionSource), user, password, token, allowInsecure);
+            string source = WithDatabaseArgument(opts.ConnectionSource, opts.Database);
+            string cs = WithCredentials(EnsureDatabase(source), user, password, token, allowInsecure);
 
             // Respect an explicit Protocol= — the user has chosen the transport deliberately.
             if (HasKey(cs, "Protocol"))
@@ -128,6 +136,35 @@ internal static class ConnectionSetup
                 user, password, token, allowInsecure),
             WithCredentials($"Endpoint=http://localhost:{DefaultRestPort};Database={db};Protocol=rest", user, password, token, allowInsecure),
         ];
+    }
+
+    // Puts the database argument, as in `camus-cli shop -c "Endpoint=…"`, into a connection string
+    // that has no Database= key or an empty one. Before, the shell used -c only and dropped the
+    // argument with no warning, so each statement failed with "No database selected". A Database= key
+    // with a value stays as it is: DatabaseArgumentConflict refuses a different name before this.
+    internal static string WithDatabaseArgument(string connectionSource, string? database)
+    {
+        if (string.IsNullOrEmpty(database) || !string.IsNullOrEmpty(GetConnValue(connectionSource, "Database")))
+            return connectionSource;
+
+        return WithKey(connectionSource, "Database", database);
+    }
+
+    // The error when the database argument and the Database= key of -c name different databases, or
+    // null. The shell cannot know which one the user wants, so it stops. The server reads a database
+    // name with no regard to case (`va` and `VA` are one database), so the comparison does too.
+    internal static string? DatabaseArgumentConflict(string? connectionSource, string? database)
+    {
+        if (string.IsNullOrEmpty(connectionSource) || string.IsNullOrEmpty(database))
+            return null;
+
+        string? fromConnection = GetConnValue(connectionSource, "Database");
+
+        if (string.IsNullOrEmpty(fromConnection) || string.Equals(fromConnection, database, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        return $"The database argument '{database}' and Database={fromConnection} in -c name different databases. " +
+               "Give the database one time: as the argument, or in -c.";
     }
 
     // Adds the authentication keys the driver understands. Credentials passed on the command line (or
