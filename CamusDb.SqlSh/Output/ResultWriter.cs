@@ -84,32 +84,46 @@ internal sealed class ResultWriter
         return rows.Count;
     }
 
-    public static void WriteAffectedRows(int affected, TimeSpan elapsed)
+    // `warning` is the warning that the server sent with the statement, or null. See WriteWarning.
+    public static void WriteAffectedRows(int affected, TimeSpan elapsed, string? warning = null)
     {
         if (affected > 0)
-            AnsiConsole.MarkupLine("Query OK, [blue]{0}[/] rows affected ({1})\n", affected, elapsed);
+            AnsiConsole.MarkupLine("Query OK, [blue]{0}[/] rows affected ({1})", affected, elapsed);
         else
-            AnsiConsole.MarkupLine("Query OK, [yellow]{0}[/] rows affected ({1})\n", affected, elapsed);
+            AnsiConsole.MarkupLine("Query OK, [yellow]{0}[/] rows affected ({1})", affected, elapsed);
+
+        WriteWarning(warning);
+        AnsiConsole.WriteLine();
     }
 
     // The footer of a statement that changes no rows: DDL, BEGIN, COMMIT and ROLLBACK.
     public static void WriteQueryOk(TimeSpan elapsed)
     {
-        AnsiConsole.MarkupLine("Query OK, [blue]0[/] rows affected ({0})\n", elapsed);
+        WriteQueryOk(elapsed, detail: null);
     }
 
-    // "Query OK", then one gray line of detail under it, such as the modes of a transaction. With a
-    // null detail, this is the same as WriteQueryOk(elapsed).
-    public static void WriteQueryOk(TimeSpan elapsed, string? detail)
+    // "Query OK", then one gray line of detail under it, such as the modes of a transaction, and the
+    // warning that the server sent with the statement. Each can be null.
+    public static void WriteQueryOk(TimeSpan elapsed, string? detail, string? warning = null)
     {
-        if (detail is null)
-        {
-            WriteQueryOk(elapsed);
-            return;
-        }
-
         AnsiConsole.MarkupLine("Query OK, [blue]0[/] rows affected ({0})", elapsed);
-        AnsiConsole.MarkupLine("[grey58]{0}[/]\n", Markup.Escape(detail));
+
+        if (detail is not null)
+            AnsiConsole.MarkupLine("[grey58]{0}[/]", Markup.Escape(detail));
+
+        WriteWarning(warning);
+        AnsiConsole.WriteLine();
+    }
+
+    // The server sends a warning with a statement that succeeded but that the user should look at
+    // twice. Today that is a time-travel copy (INSERT … SELECT or CREATE TABLE … AS SELECT with AS OF
+    // SYSTEM TIME) that copied no rows: the history at that snapshot can be reclaimed already. The line
+    // goes under "Query OK". With --format json|yaml, the console is stderr, so the rows on stdout stay
+    // one document.
+    private static void WriteWarning(string? warning)
+    {
+        if (!string.IsNullOrEmpty(warning))
+            AnsiConsole.MarkupLine("[yellow]Warning:[/] {0}", Markup.Escape(warning));
     }
 
     public static void WriteRowsInSet(int rows, TimeSpan elapsed)

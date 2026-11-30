@@ -401,7 +401,7 @@ internal sealed class ShellSession
 
         int affected = await EndpointFailover.RunAsync(Connection, Transaction, () => cmd.ExecuteNonQueryAsync(token), token);
 
-        ResultWriter.WriteAffectedRows(affected, stopwatch.Elapsed);
+        ResultWriter.WriteAffectedRows(affected, stopwatch.Elapsed, cmd.LastWarning);
     }
 
     // BEGIN and START TRANSACTION, with their modes: BEGIN READ ONLY declares a read-only transaction,
@@ -527,7 +527,8 @@ internal sealed class ShellSession
         if (reader.FieldCount > 0)
             await resultWriter.WriteRows(reader, vertical);
 
-        ResultWriter.WriteAffectedRows(reader.RecordsAffected, duration);
+        // A time-travel INSERT … SELECT that copied no rows comes with a warning from the server.
+        ResultWriter.WriteAffectedRows(reader.RecordsAffected, duration, reader.Warning);
     }
 
     private static async Task ExecuteDDL(CamusConnection connection, string sql, CamusTransaction? transaction, CancellationToken token)
@@ -541,8 +542,10 @@ internal sealed class ShellSession
 
         bool success = await EndpointFailover.RunAsync(connection, transaction, () => cmd.ExecuteDDLAsync(token), token);
 
+        // A time-travel CREATE TABLE … AS SELECT that copied no rows comes with a warning from the
+        // server. The client keeps it on the command, because ExecuteDDLAsync returns only success.
         if (success)
-            ResultWriter.WriteQueryOk(stopwatch.Elapsed);
+            ResultWriter.WriteQueryOk(stopwatch.Elapsed, detail: null, cmd.LastWarning);
     }
 
     // Handles `\plan`, `\plan flow` and `\plan table`, and the same with `/plan`. With no argument, it

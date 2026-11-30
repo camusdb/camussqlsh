@@ -18,6 +18,20 @@ Thus `WITH … SELECT` shows rows, and `WITH … UPDATE … RETURNING` shows the
 Each value shows in the form that you can type back into a statement. For example, `bytes` is an
 `x'…'` literal, and `numeric` has all its digits.
 
+The server can send a warning with a statement that succeeded. The shell shows it under the
+`Query OK` line. Today the server sends one for a time-travel copy that copied no rows, because the
+history at that snapshot can be reclaimed already:
+
+```text
+Query OK, 0 rows affected (00:00:00.0414918)
+Warning: AS OF SYSTEM TIME copy into 'orders_restored' inserted no rows. The source may have been
+empty at that snapshot; ...
+```
+
+This applies to `INSERT … SELECT … AS OF SYSTEM TIME` and `CREATE TABLE … AS SELECT … AS OF SYSTEM
+TIME`. With `--format json` or `--format yaml`, the warning goes to standard error, with the
+`Query OK` line.
+
 An error shows the exception type, the error code and the message. If the message gives a line
 and a column, the shell shows that line with a `^` under the column. `CADB0516`, `CADB0517`,
 `CADB0519` and `CADB0847` also show a hint. `CADB0533` shows a hint when the server refuses a part

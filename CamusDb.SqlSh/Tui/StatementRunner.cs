@@ -210,8 +210,9 @@ internal sealed class StatementRunner
         else if (IsServerLevelDDL(sql))
         {
             await using CamusConnection sys = await _session.OpenEndpointAsync();
-            await DdlAsync(sys, sql, transaction: null, log, token);
+            string? warning = await DdlAsync(sys, sql, transaction: null, log, token);
             log.Add($"OK ({stopwatch.Elapsed})");
+            AddWarning(log, warning);
 
             // CREATE, DROP and RENAME DATABASE change the database list in the catalog.
             if (IsDatabaseDDL(sql))
@@ -222,8 +223,9 @@ internal sealed class StatementRunner
         // ROLLBACK also apply to CREATE, ALTER and DROP (mirrors ShellSession).
         else if (IsDDL(sql))
         {
-            await DdlAsync(connection, sql, _session.Transaction, log, token);
+            string? warning = await DdlAsync(connection, sql, _session.Transaction, log, token);
             log.Add($"OK ({stopwatch.Elapsed})");
+            AddWarning(log, warning);
 
             if (_session.Transaction is not null)
                 _transactionChangedSchema = true;
@@ -290,7 +292,7 @@ internal sealed class StatementRunner
         }
         else if (IsReturningWrite(sql))
         {
-            log.Add(await WriteAsync(results, sql, log, token));
+            await WriteAsync(results, sql, log, token);
         }
         else
         {
@@ -301,6 +303,7 @@ internal sealed class StatementRunner
             int affected = await EndpointFailover.RunAsync(
                 connection, _session.Transaction, () => cmd.ExecuteNonQueryAsync(token), token, NoteRetry(log));
             log.Add($"{affected} rows affected ({stopwatch.Elapsed})");
+            AddWarning(log, cmd.LastWarning);
         }
     }
 
@@ -339,13 +342,25 @@ internal sealed class StatementRunner
         return ex => log.Add($"{ex.Message.TrimEnd('.')} — sent again to the next endpoint");
     }
 
-    private static async Task DdlAsync(CamusConnection connection, string sql, CamusTransaction? transaction, RunLog log, CancellationToken token)
+    // The server sends a warning with a statement that succeeded but that the user should look at
+    // twice: today, a time-travel copy that copied no rows. It goes after the outcome of the statement.
+    private static void AddWarning(RunLog log, string? warning)
+    {
+        if (!string.IsNullOrEmpty(warning))
+            log.Add($"warning: {warning}");
+    }
+
+    // Returns the warning that the server sent with the statement, or null.
+    private static async Task<string?> DdlAsync(
+        CamusConnection connection, string sql, CamusTransaction? transaction, RunLog log, CancellationToken token)
     {
         using CamusCommand cmd = connection.CreateCamusCommand(sql);
         cmd.CommandTimeout = 60;
         cmd.Transaction = transaction;
 
         await EndpointFailover.RunAsync(connection, transaction, () => cmd.ExecuteDDLAsync(token), token, NoteRetry(log));
+
+        return cmd.LastWarning;
     }
 
     // Reads the first page and leaves the reader open, so scrolling can pull the rest.
@@ -391,7 +406,7 @@ internal sealed class StatementRunner
     // in the grid. The server sends a reader with columns only for a RETURNING list. Any other write
     // leaves the grid as it is and logs the count, as before. The RETURNING rows are already in memory
     // on the client, so they are read now and the reader closes at once.
-    private async Task<string> WriteAsync(ResultView results, string sql, RunLog log, CancellationToken token)
+    private async Task WriteAsync(ResultView results, string sql, RunLog log, CancellationToken token)
     {
         Stopwatch stopwatch = Stopwatch.StartNew();
 
@@ -403,16 +418,19 @@ internal sealed class StatementRunner
             _session.Connection, _session.Transaction, () => cmd.ExecuteReaderAsync(token), token, NoteRetry(log));
         int affected = reader.RecordsAffected;
 
-        if (reader.FieldCount == 0)
-            return $"{affected} rows affected ({stopwatch.Elapsed})";
+        if (reader.FieldCount > 0)
+        {
+            await results.ClosePageAsync();
 
-        await results.ClosePageAsync();
+            results.StartGrid(null, reader);
 
-        results.StartGrid(null, reader);
+            // The display cap still applies, so the grid can show fewer rows than the count.
+            await results.FetchAsync(int.MaxValue, log, token);
+        }
 
-        // The display cap still applies, so the grid can show fewer rows than the count.
-        await results.FetchAsync(int.MaxValue, log, token);
+        log.Add($"{affected} rows affected ({stopwatch.Elapsed})");
 
-        return $"{affected} rows affected ({stopwatch.Elapsed})";
+        // A time-travel INSERT … SELECT that copied no rows comes with a warning from the server.
+        AddWarning(log, reader.Warning);
     }
 }
