@@ -199,6 +199,8 @@ internal sealed class ShellSession
     // The statements that go to the server. The client stops a call when `token` is cancelled. Over
     // REST, the server then stops the work too. Over gRPC, CamusDB.Client 0.19.4 only stops its own
     // wait, because its batched stream sends the server no cancel, and the server finishes the work.
+    // Outside a transaction, a statement that did not reach a server goes to the next endpoint of the
+    // Endpoint= list (see EndpointFailover).
     private async Task ExecuteServerStatement(string sql, bool vertical, CancellationToken token)
     {
         if (IsSystemLevelQuery(sql))
@@ -391,7 +393,7 @@ internal sealed class ShellSession
 
         Stopwatch stopwatch = Stopwatch.StartNew();
 
-        int affected = await cmd.ExecuteNonQueryAsync(token);
+        int affected = await EndpointFailover.RunAsync(Connection, Transaction, () => cmd.ExecuteNonQueryAsync(token), token);
 
         ResultWriter.WriteAffectedRows(affected, stopwatch.Elapsed);
     }
@@ -411,7 +413,9 @@ internal sealed class ShellSession
 
         Stopwatch stopwatch = Stopwatch.StartNew();
 
-        Transaction = await Connection.BeginTransactionAsync(options);
+        // No transaction is open yet, so a BEGIN that did not reach a server goes to the next endpoint.
+        Transaction = await EndpointFailover.RunAsync(
+            Connection, transaction: null, () => Connection.BeginTransactionAsync(options), CancellationToken.None);
         transactionChangedSchema = false;
 
         string? modes = BeginStatement.DescribeModes(options);
@@ -484,7 +488,7 @@ internal sealed class ShellSession
 
         // The client reads every row before ExecuteReaderAsync returns, so the token covers all the
         // work on the server. The loops that write the rows read from memory.
-        await using CamusDataReader reader = await cmd.ExecuteReaderAsync(token);
+        await using CamusDataReader reader = await EndpointFailover.RunAsync(connection, Transaction, () => cmd.ExecuteReaderAsync(token), token);
 
         TimeSpan duration = stopwatch.Elapsed;
 
@@ -510,7 +514,7 @@ internal sealed class ShellSession
 
         Stopwatch stopwatch = Stopwatch.StartNew();
 
-        await using CamusDataReader reader = await cmd.ExecuteReaderAsync(token);
+        await using CamusDataReader reader = await EndpointFailover.RunAsync(Connection, Transaction, () => cmd.ExecuteReaderAsync(token), token);
 
         TimeSpan duration = stopwatch.Elapsed;
 
@@ -529,7 +533,7 @@ internal sealed class ShellSession
 
         Stopwatch stopwatch = Stopwatch.StartNew();
 
-        bool success = await cmd.ExecuteDDLAsync(token);
+        bool success = await EndpointFailover.RunAsync(connection, transaction, () => cmd.ExecuteDDLAsync(token), token);
 
         if (success)
             ResultWriter.WriteQueryOk(stopwatch.Elapsed);

@@ -209,7 +209,7 @@ internal sealed class StatementRunner
         else if (IsServerLevelDDL(sql))
         {
             await using CamusConnection sys = await _session.OpenEndpointAsync();
-            await DdlAsync(sys, sql, transaction: null, token);
+            await DdlAsync(sys, sql, transaction: null, log, token);
             log.Add($"OK ({stopwatch.Elapsed})");
 
             // CREATE, DROP and RENAME DATABASE change the database list in the catalog.
@@ -221,7 +221,7 @@ internal sealed class StatementRunner
         // ROLLBACK also apply to CREATE, ALTER and DROP (mirrors ShellSession).
         else if (IsDDL(sql))
         {
-            await DdlAsync(connection, sql, _session.Transaction, token);
+            await DdlAsync(connection, sql, _session.Transaction, log, token);
             log.Add($"OK ({stopwatch.Elapsed})");
 
             if (_session.Transaction is not null)
@@ -245,7 +245,9 @@ internal sealed class StatementRunner
             // BEGIN READ ONLY and the other modes (mirrors ShellSession).
             CamusTransactionOptions options = BeginStatement.Parse(sql);
 
-            _session.Transaction = await connection.BeginTransactionAsync(options);
+            // No transaction is open yet, so a BEGIN that did not reach a server goes to the next endpoint.
+            _session.Transaction = await EndpointFailover.RunAsync(
+                connection, transaction: null, () => connection.BeginTransactionAsync(options), CancellationToken.None, NoteRetry(log));
             _transactionChangedSchema = false;
 
             string? modes = BeginStatement.DescribeModes(options);
@@ -295,7 +297,8 @@ internal sealed class StatementRunner
             cmd.CommandTimeout = 60;
             cmd.Transaction = _session.Transaction;
 
-            int affected = await cmd.ExecuteNonQueryAsync(token);
+            int affected = await EndpointFailover.RunAsync(
+                connection, _session.Transaction, () => cmd.ExecuteNonQueryAsync(token), token, NoteRetry(log));
             log.Add($"{affected} rows affected ({stopwatch.Elapsed})");
         }
     }
@@ -328,13 +331,20 @@ internal sealed class StatementRunner
         }
     }
 
-    private static async Task DdlAsync(CamusConnection connection, string sql, CamusTransaction? transaction, CancellationToken token)
+    // Outside a transaction, a statement that did not reach a server goes to the next endpoint of the
+    // Endpoint= list. The status line tells it, because stderr is under the screen of the TUI.
+    private static Action<Exception> NoteRetry(RunLog log)
+    {
+        return ex => log.Add($"{ex.Message.TrimEnd('.')} — sent again to the next endpoint");
+    }
+
+    private static async Task DdlAsync(CamusConnection connection, string sql, CamusTransaction? transaction, RunLog log, CancellationToken token)
     {
         using CamusCommand cmd = connection.CreateCamusCommand(sql);
         cmd.CommandTimeout = 60;
         cmd.Transaction = transaction;
 
-        await cmd.ExecuteDDLAsync(token);
+        await EndpointFailover.RunAsync(connection, transaction, () => cmd.ExecuteDDLAsync(token), token, NoteRetry(log));
     }
 
     // Reads the first page and leaves the reader open, so scrolling can pull the rest.
@@ -355,7 +365,8 @@ internal sealed class StatementRunner
 
         try
         {
-            reader = await cmd.ExecuteReaderAsync(token);
+            reader = await EndpointFailover.RunAsync(
+                connection, _session.Transaction, () => cmd.ExecuteReaderAsync(token), token, NoteRetry(log));
         }
         catch
         {
@@ -387,7 +398,8 @@ internal sealed class StatementRunner
         cmd.CommandTimeout = 60;
         cmd.Transaction = _session.Transaction;
 
-        CamusDataReader reader = await cmd.ExecuteReaderAsync(token);
+        CamusDataReader reader = await EndpointFailover.RunAsync(
+            _session.Connection, _session.Transaction, () => cmd.ExecuteReaderAsync(token), token, NoteRetry(log));
         int affected = reader.RecordsAffected;
 
         if (reader.FieldCount == 0)

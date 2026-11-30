@@ -90,7 +90,7 @@ internal static class ExportCommand
 
         // The client reads every row before ExecuteReaderAsync returns, so the token covers all the
         // work on the server.
-        await using CamusDataReader reader = await cmd.ExecuteReaderAsync(token);
+        await using CamusDataReader reader = await EndpointFailover.RunAsync(queryConnection, session.Transaction, () => cmd.ExecuteReaderAsync(token), token);
 
         string tempPath = fullPath + ".tmp";
         int rows;

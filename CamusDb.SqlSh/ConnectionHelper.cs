@@ -60,10 +60,35 @@ internal static class ConnectionHelper
         CamusConnection connection = new(builder);
         await connection.OpenAsync();
 
-        CamusPingCommand ping = connection.CreatePingCommand();
-        await ping.ExecuteNonQueryAsync();
+        await PingAnyEndpointAsync(connection);
 
         return connection;
+    }
+
+    // Pings the endpoints of the list in turn until one answers. The client sends each ping to the next
+    // endpoint of the list. It sets aside for 30 s each endpoint that it cannot connect to, so the
+    // statements that follow do not go to a stopped node either. The connection fails only when no
+    // endpoint answers. Then the error names each endpoint. With one endpoint, its error stays as it is.
+    internal static async Task PingAnyEndpointAsync(CamusConnection connection)
+    {
+        IReadOnlyList<string> endpoints = connection.Endpoints;
+        List<Exception> failures = [];
+
+        for (int i = 0; i < endpoints.Count; i++)
+        {
+            try
+            {
+                CamusPingCommand ping = connection.CreatePingCommand();
+                await ping.ExecuteNonQueryAsync();
+                return;
+            }
+            catch (Exception ex) when (endpoints.Count > 1 && EndpointFailover.CanTryNextEndpoint(ex))
+            {
+                failures.Add(ex);
+            }
+        }
+
+        throw EndpointFailover.NoEndpointAnswered(endpoints, failures);
     }
 
     /// <summary>

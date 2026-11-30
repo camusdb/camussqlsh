@@ -686,7 +686,9 @@ internal static class DescribeCommand
 
         cmd.CommandTimeout = 60;
 
-        CamusDataReader reader = await cmd.ExecuteReaderAsync();
+        // A describe runs outside the open transaction, so a query that did not reach a server goes to
+        // the next endpoint.
+        CamusDataReader reader = await EndpointFailover.RunAsync(connection, transaction: null, () => cmd.ExecuteReaderAsync(), CancellationToken.None);
 
         List<Dictionary<string, ColumnValue>> rows = [];
 
