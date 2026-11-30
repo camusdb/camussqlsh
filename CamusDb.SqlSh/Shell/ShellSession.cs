@@ -240,11 +240,15 @@ internal sealed class ShellSession
     }
 
     // Points the shell at another database by reopening the connection against it — there is no
-    // server-side session to tell, so the connection string is the only thing that changes.
+    // server-side session to tell, so the connection string is the only thing that changes. A database
+    // that does not exist fails here with CADB0010, and the session keeps the database that it had.
     public async Task SwitchDatabase(string database)
     {
-        ConnectionString = SwapDatabase(ConnectionString, database);
-        Connection = await ConnectionHelper.OpenAsync(ConnectionString);
+        string connectionString = SwapDatabase(ConnectionString, database);
+        CamusConnection connection = await ConnectionHelper.OpenDatabaseAsync(connectionString);
+
+        ConnectionString = connectionString;
+        Connection = connection;
 
         if (editor is not null)
             await editor.RefreshDatabaseVocabularyAsync(Connection);

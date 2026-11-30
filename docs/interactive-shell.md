@@ -36,6 +36,18 @@ use `order details`;
 has spaces, with backticks or double quotes. `use` works at the prompt, in script files, with `-e`
 and with `-f`. The shell refuses `use` in an open transaction.
 
+The database must exist. For a database that does not exist, `use` fails, and the shell keeps the
+current database:
+
+```text
+camus> use nowhere;
+CamusException (CADB0010): Database 'nowhere' does not exist
+```
+
+In a script, the script stops at the line of the `use`, with exit status `1`. The shell checks the
+database with `SHOW DATABASE`. If you cannot read the database, the check cannot tell, and the shell
+switches to it.
+
 ## Describing objects
 
 The `\d` commands work like the psql commands of the same names. The shell builds each answer from

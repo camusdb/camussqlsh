@@ -56,12 +56,16 @@ internal sealed class TuiSession
 
     /// <summary>
     /// Points the session at another database. There is no server-side session to tell, so the
-    /// connection string is the only thing that changes.
+    /// connection string is the only thing that changes. A database that does not exist fails here
+    /// with <c>CADB0010</c>, and the session keeps the database that it had.
     /// </summary>
     public async Task SwitchDatabaseAsync(string database)
     {
-        ConnectionString = SwapDatabase(ConnectionString, database);
-        Connection = await ConnectionHelper.OpenAsync(ConnectionString);
+        string connectionString = SwapDatabase(ConnectionString, database);
+        CamusConnection connection = await ConnectionHelper.OpenDatabaseAsync(connectionString);
+
+        ConnectionString = connectionString;
+        Connection = connection;
         Database = database;
     }
 }

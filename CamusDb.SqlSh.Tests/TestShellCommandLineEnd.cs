@@ -179,7 +179,8 @@ public sealed class TestShellCommandLineEnd
             "INSERT INTO src (id, v) VALUES (102, 'zz')",
             "INSERT INTO src (id, v) VALUES (103, 'zz')",
         }));
-        Assert.That(node.Statements("/execute-sql-query"), Is.EqualTo(new[] { "show databases" }));
+        // `use va` checks that the database exists, then `\l` lists the databases.
+        Assert.That(node.Statements("/execute-sql-query"), Is.EqualTo(new[] { "SHOW DATABASE", "show databases" }));
     }
 
     // A shell command with a bad argument stops the script with exit status 1. The statement after it

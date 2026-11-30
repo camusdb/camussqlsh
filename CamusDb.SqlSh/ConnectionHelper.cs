@@ -91,6 +91,43 @@ internal static class ConnectionHelper
         throw EndpointFailover.NoEndpointAnswered(endpoints, failures);
     }
 
+    // The server's code for a database that does not exist.
+    internal const string DatabaseDoesNotExist = "CADB0010";
+
+    // Opens a connection to the database of `connectionString` for `use`, and checks that the database
+    // exists. The ping of OpenAsync checks the node only. So without this check, `use nowhere` printed
+    // "Database changed", and the next statement failed with CADB0010.
+    internal static async Task<CamusConnection> OpenDatabaseAsync(string connectionString)
+    {
+        CamusConnection connection = await OpenAsync(connectionString);
+
+        await EnsureDatabaseExistsAsync(connection);
+
+        return connection;
+    }
+
+    // Runs SHOW DATABASE on the database of the connection, as the EF Core provider of CamusDB does. The
+    // server opens the database first, so a database that does not exist fails with CADB0010, and that
+    // error goes to the caller. Each other failure lets the switch go on, as before this check: a missing
+    // SELECT privilege (CADB0517) means that the database exists, and a server without SHOW DATABASE
+    // must not stop `use`. The next statement then reports what is wrong.
+    internal static async Task EnsureDatabaseExistsAsync(CamusConnection connection)
+    {
+        try
+        {
+            await using CamusCommand cmd = connection.CreateSelectCommand("SHOW DATABASE");
+
+            await using CamusDataReader reader = await cmd.ExecuteReaderAsync();
+
+            while (await reader.ReadAsync())
+            {
+            }
+        }
+        catch (CamusException ex) when (ex.Code != DatabaseDoesNotExist)
+        {
+        }
+    }
+
     /// <summary>
     /// Opens the first connection string in <paramref name="attempts"/> that connects, returning
     /// the live connection together with the connection string that won. Used to prefer gRPC and
