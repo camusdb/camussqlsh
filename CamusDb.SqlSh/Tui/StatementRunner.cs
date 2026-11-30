@@ -195,7 +195,8 @@ internal sealed class StatementRunner
         Stopwatch stopwatch = Stopwatch.StartNew();
         CamusConnection connection = _session.Connection;
 
-        if (IsSystemLevelQuery(sql))
+        // SHOW EXTENSIONS with a current database goes on the session connection (mirrors ShellSession).
+        if (RunsWithoutDatabase(sql, _session.ConnectionString))
         {
             await using CamusConnection sys = await _session.OpenEndpointAsync();
             log.Add(await QueryAsync(results, sys, sql, log, token));

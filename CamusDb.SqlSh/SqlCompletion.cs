@@ -706,8 +706,9 @@ internal sealed class SqlCompletion : ITextCompletion
     /// <summary>
     /// Loads the members of the C# extensions the node loaded at startup: function, procedure and
     /// trigger type names. Extensions change only when a node restarts, so this is loaded once at
-    /// startup, like the configuration keys. SHOW EXTENSIONS needs a superuser and reads no
-    /// database, so pass a database-less connection. A failed load keeps the static vocabulary.
+    /// startup, like the configuration keys. SHOW EXTENSIONS needs a superuser. Pass a database-less
+    /// connection: with a database, the server also lists the <c>missing</c> builds, which this node
+    /// does not load and SQL cannot call. A failed load keeps the static vocabulary.
     /// </summary>
     public async Task RefreshExtensionsAsync(CamusConnection connection)
     {

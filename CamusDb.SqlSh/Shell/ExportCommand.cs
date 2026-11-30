@@ -61,7 +61,8 @@ internal static class ExportCommand
 
         string fullPath = Path.GetFullPath(path);
 
-        CamusConnection queryConnection = systemLevel
+        // SHOW EXTENSIONS with a current database goes on the session connection (mirrors ShellSession).
+        CamusConnection queryConnection = RunsWithoutDatabase(query, session.ConnectionString)
             ? await session.OpenEndpointConnectionAsync()
             : session.Connection;
 

@@ -203,7 +203,9 @@ internal sealed class ShellSession
     // Endpoint= list (see EndpointFailover).
     private async Task ExecuteServerStatement(string sql, bool vertical, CancellationToken token)
     {
-        if (IsSystemLevelQuery(sql))
+        // SHOW EXTENSIONS with a current database goes on the session connection, so it reads that
+        // database too (see RunsWithoutDatabase). IsQueryable takes it then.
+        if (RunsWithoutDatabase(sql, ConnectionString))
             await ExecuteQuery(await OpenEndpointConnectionAsync(), sql, vertical, token);
         else if (IsQueryable(sql))
             await ExecuteQuery(Connection, sql, vertical, token);

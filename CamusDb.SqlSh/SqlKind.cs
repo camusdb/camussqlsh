@@ -550,16 +550,33 @@ internal static class SqlKind
                // a plain identifier to the parser rather than a keyword, so the two-word prefix is
                // matched by words: the single-space StartsWith spelling would miss `SHOW  USERS`.
                StartsWithWords(trimmedSql, "show", "users") ||
-               // The C# extension assemblies this node loaded at startup. Like SHOW VARIABLES it reports
-               // the node that answered and reads from no database, so it runs on the endpoint
-               // connection. EXTENSIONS is a plain identifier to the parser, so the prefix is matched
-               // by words.
+               // The C# extension assemblies this node loaded at startup. It needs no database, so it
+               // also runs in a session with no current database. With one, it reads that database too:
+               // see ReadsCurrentDatabase. EXTENSIONS is a plain identifier to the parser, so the prefix
+               // is matched by words.
                StartsWithWords(trimmedSql, "show", "extensions") ||
                // The Raft partitions as this node sees them. The statement reads only the node's
                // in-memory Raft state, opens no database and runs in no transaction, so it runs on the
                // endpoint connection. PARTITIONS is a plain identifier to the parser, so the prefix is
                // matched by words.
                StartsWithWords(trimmedSql, "show", "partitions");
+    }
+
+    // A system-level query that also reads the database of the request, when the request names one.
+    // SHOW EXTENSIONS lists the extensions that this node loaded, each one `available`. With a database,
+    // the server marks the build that the database installed as `installed`, and adds a `missing` row
+    // for each build that the database installed and this node does not load. Sent with no database,
+    // each row said `available`, and a missing build never showed.
+    internal static bool ReadsCurrentDatabase(string sql)
+    {
+        return StartsWithWords(sql.Trim(), "show", "extensions");
+    }
+
+    // Whether a query goes on a connection with no database: a system-level query, except one that
+    // reads the current database when the session has one.
+    internal static bool RunsWithoutDatabase(string sql, string connectionString)
+    {
+        return IsSystemLevelQuery(sql) && !(ReadsCurrentDatabase(sql) && HasDatabase(connectionString));
     }
 
     // User and grant administration is server-level: like database DDL, these statements name their
