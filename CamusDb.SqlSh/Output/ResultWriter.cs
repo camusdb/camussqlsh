@@ -103,10 +103,11 @@ internal sealed class ResultWriter
     }
 
     // "Query OK", then one gray line of detail under it, such as the modes of a transaction, and the
-    // warning that the server sent with the statement. Each can be null.
-    public static void WriteQueryOk(TimeSpan elapsed, string? detail, string? warning = null)
+    // warning that the server sent with the statement. Each can be null. `affected` is the rows that a
+    // DDL statement wrote: the copied rows of a CREATE TABLE … AS SELECT, and 0 for other DDL.
+    public static void WriteQueryOk(TimeSpan elapsed, string? detail, string? warning = null, int affected = 0)
     {
-        AnsiConsole.MarkupLine("Query OK, [blue]0[/] rows affected ({0})", elapsed);
+        AnsiConsole.MarkupLine("Query OK, [blue]{0}[/] rows affected ({1})", affected, elapsed);
 
         if (detail is not null)
             AnsiConsole.MarkupLine("[grey58]{0}[/]", Markup.Escape(detail));

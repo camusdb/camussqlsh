@@ -210,8 +210,8 @@ internal sealed class StatementRunner
         else if (IsServerLevelDDL(sql))
         {
             await using CamusConnection sys = await _session.OpenEndpointAsync();
-            string? warning = await DdlAsync(sys, sql, transaction: null, log, token);
-            log.Add($"OK ({stopwatch.Elapsed})");
+            (int affected, string? warning) = await DdlAsync(sys, sql, transaction: null, log, token);
+            log.Add(DdlOutcome(affected, stopwatch.Elapsed));
             AddWarning(log, warning);
 
             // CREATE, DROP and RENAME DATABASE change the database list in the catalog.
@@ -223,8 +223,8 @@ internal sealed class StatementRunner
         // ROLLBACK also apply to CREATE, ALTER and DROP (mirrors ShellSession).
         else if (IsDDL(sql))
         {
-            string? warning = await DdlAsync(connection, sql, _session.Transaction, log, token);
-            log.Add($"OK ({stopwatch.Elapsed})");
+            (int affected, string? warning) = await DdlAsync(connection, sql, _session.Transaction, log, token);
+            log.Add(DdlOutcome(affected, stopwatch.Elapsed));
             AddWarning(log, warning);
 
             if (_session.Transaction is not null)
@@ -350,8 +350,9 @@ internal sealed class StatementRunner
             log.Add($"warning: {warning}");
     }
 
-    // Returns the warning that the server sent with the statement, or null.
-    private static async Task<string?> DdlAsync(
+    // Returns the rows that the statement wrote, and the warning that the server sent with it, or null.
+    // Only a CREATE TABLE … AS SELECT writes rows.
+    private static async Task<(int Affected, string? Warning)> DdlAsync(
         CamusConnection connection, string sql, CamusTransaction? transaction, RunLog log, CancellationToken token)
     {
         using CamusCommand cmd = connection.CreateCamusCommand(sql);
@@ -360,7 +361,13 @@ internal sealed class StatementRunner
 
         await EndpointFailover.RunAsync(connection, transaction, () => cmd.ExecuteDDLAsync(token), token, NoteRetry(log));
 
-        return cmd.LastWarning;
+        return (Math.Max(0, cmd.LastRecordsAffected), cmd.LastWarning);
+    }
+
+    // "OK" for DDL that writes no rows, as before, and the count for a CREATE TABLE … AS SELECT.
+    internal static string DdlOutcome(int affected, TimeSpan elapsed)
+    {
+        return affected > 0 ? $"OK, {affected} rows affected ({elapsed})" : $"OK ({elapsed})";
     }
 
     // Reads the first page and leaves the reader open, so scrolling can pull the rest.

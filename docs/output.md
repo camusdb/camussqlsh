@@ -15,6 +15,9 @@ An `INSERT`, `UPSERT`, `UPDATE` or `DELETE` with a `RETURNING` list shows the re
 `Query OK` line. A statement that starts with a `WITH` clause runs as the statement after the clause.
 Thus `WITH … SELECT` shows rows, and `WITH … UPDATE … RETURNING` shows the returned rows.
 
+A `CREATE TABLE … AS SELECT` shows the rows that it copied, as in `Query OK, 6 rows affected`. Other
+DDL writes no rows and shows `Query OK, 0 rows affected`.
+
 Each value shows in the form that you can type back into a statement. For example, `bytes` is an
 `x'…'` literal, and `numeric` has all its digits.
 

@@ -41,6 +41,7 @@ public sealed class TestReplyWarning
 
     // A copy that inserts rows has no warning, and the footer is as before.
     [TestCase("INSERT INTO dst (id, v) SELECT id, v FROM e AS OF SYSTEM TIME '-1s'", "Query OK, 1 rows affected")]
+    [TestCase("CREATE TABLE dst AS SELECT v FROM e AS OF SYSTEM TIME '-1s'", "Query OK, 1 rows affected")]
     public async Task TestNoWarningWhenServerSendsNone(string sql, string footer)
     {
         await using FakeRestNode node = new(nonQueryBody: """{"status":"ok","rows":1,"warning":null}""", ddlBody: """{"status":"ok","rows":1}""");

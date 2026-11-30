@@ -542,10 +542,11 @@ internal sealed class ShellSession
 
         bool success = await EndpointFailover.RunAsync(connection, transaction, () => cmd.ExecuteDDLAsync(token), token);
 
-        // A time-travel CREATE TABLE … AS SELECT that copied no rows comes with a warning from the
-        // server. The client keeps it on the command, because ExecuteDDLAsync returns only success.
+        // A CREATE TABLE … AS SELECT reports the rows that it copied. The client keeps the count on the
+        // command, because ExecuteDDLAsync returns only success. A time-travel copy that copied no rows
+        // also comes with a warning from the server.
         if (success)
-            ResultWriter.WriteQueryOk(stopwatch.Elapsed, detail: null, cmd.LastWarning);
+            ResultWriter.WriteQueryOk(stopwatch.Elapsed, detail: null, cmd.LastWarning, Math.Max(0, cmd.LastRecordsAffected));
     }
 
     // Handles `\plan`, `\plan flow` and `\plan table`, and the same with `/plan`. With no argument, it
