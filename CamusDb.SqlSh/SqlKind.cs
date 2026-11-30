@@ -81,18 +81,26 @@ internal static class SqlKind
         private string? dollarQuote;   // the $$ or $tag$ quote of the dollar-quoted text we're in
         private bool inBlockComment;   // a /* … */ comment, which can span lines
         private bool inStatement;      // a token other than white space and comments since the last ';' or \G
+        private bool inLineCommand;    // a shell command such as \plan, which ends at the line break
 
         internal void Reset()
         {
             inside = '\0';
+            openedByFold = false;
             dollarQuote = null;
             inBlockComment = false;
             inStatement = false;
+            inLineCommand = false;
         }
 
         internal string Fold(string input)
         {
             StringBuilder? sb = null;
+
+            // A script is folded one line at a time, with no line break, so a shell command on the last
+            // line ended before this call (mirrors SqlScanner).
+            if (inLineCommand)
+                Reset();
 
             // A -- or # comment ends at a line break, or at the end of the input: callers fold one
             // line, or one whole entry of the prompt, at a time.
@@ -102,6 +110,16 @@ internal static class SqlKind
             {
                 char c = input[i];
                 char next = i + 1 < input.Length ? input[i + 1] : '\0';
+
+                // The line break ends a shell command, also after a comment or an open quote on its line
+                // (mirrors SqlScanner).
+                if (c == '\n' && inLineCommand)
+                {
+                    sb?.Append(c);
+                    inLineComment = false;
+                    Reset();
+                    continue;
+                }
 
                 if (inLineComment)
                 {
@@ -168,6 +186,9 @@ internal static class SqlKind
                     continue;
                 }
 
+                if (inside == '\0' && !inStatement && SqlScanner.LineCommandAt(input, i))
+                    inLineCommand = true;
+
                 // \G ends a statement, as ';' does (mirrors SqlScanner).
                 if (inside == '\0' && c == '\\' && next == 'G')
                 {
@@ -175,6 +196,7 @@ internal static class SqlKind
                     sb?.Append(next);
                     i++;
                     inStatement = false;
+                    inLineCommand = false;
                     continue;
                 }
 
@@ -239,7 +261,10 @@ internal static class SqlKind
                 char folded = FoldSmartQuote(c);
 
                 if (folded == ';')
+                {
                     inStatement = false;
+                    inLineCommand = false;
+                }
                 else if (!char.IsWhiteSpace(folded))
                     inStatement = true;
 
@@ -307,8 +332,7 @@ internal static class SqlKind
 
         Match match = Regex.Match(
             sql.Trim().TrimEnd(';').Trim(),
-            """^[\\/]d(?<kinds>[tvmsi]*)(?<verbose>\+?)(?:\s+(?<pattern>\S.*))?$""",
-            RegexOptions.Singleline);
+            """^[\\/]d(?<kinds>[tvmsi]*)(?<verbose>\+?)(?:\s+(?<pattern>\S.*))?$""");
 
         if (!match.Success)
             return false;
@@ -339,8 +363,7 @@ internal static class SqlKind
     {
         Match match = Regex.Match(
             sql.Trim().TrimEnd(';').Trim(),
-            """^[\\/]df(?<verbose>\+?)(?:\s+(?<pattern>\S.*))?$""",
-            RegexOptions.Singleline);
+            """^[\\/]df(?<verbose>\+?)(?:\s+(?<pattern>\S.*))?$""");
 
         verbose = match.Success && match.Groups["verbose"].Value.Length > 0;
         pattern = match.Success && match.Groups["pattern"].Success ? match.Groups["pattern"].Value.Trim() : null;

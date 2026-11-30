@@ -115,8 +115,9 @@ internal static class ScriptRunner
 
                 // An open transaction is aborted server-side by the failure, so every remaining statement
                 // would fail too. Stop regardless of --force and let the caller reset it. A statement
-                // that --read-only refused did not go to the server, so --force can go on after it.
-                if (!force || (session.Transaction is not null && ex is not ReadOnlyRefusedException))
+                // that --read-only refused, and a shell command with a bad argument, did not go to the
+                // server, so --force can go on after them.
+                if (!force || (session.Transaction is not null && ex is not (ReadOnlyRefusedException or ShellUsageException)))
                     throw;
 
                 ErrorReporter.WriteStatementError(ex, statement.Sql);

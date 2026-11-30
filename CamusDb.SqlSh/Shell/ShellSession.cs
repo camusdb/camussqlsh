@@ -555,10 +555,7 @@ internal sealed class ShellSession
         else if (argument.Equals("table", StringComparison.InvariantCultureIgnoreCase))
             planAsFlow = false;
         else
-        {
-            AnsiConsole.MarkupLine("[red]Usage: \\plan [[flow|table]][/]\n");
-            return;
-        }
+            throw new ShellUsageException("Usage: \\plan [flow|table]");
 
         AnsiConsole.MarkupLine("EXPLAIN now shows the plan as [cyan]{0}[/].\n", planAsFlow ? "a flow" : "a table");
     }

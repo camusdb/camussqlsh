@@ -7,6 +7,7 @@
  */
 
 using System.Text;
+using System.Text.RegularExpressions;
 
 // One statement pulled out of a script, with the line it started on so an error can point at it.
 // Start and End are offsets into everything fed so far: the first character of the statement and
@@ -17,7 +18,11 @@ public readonly record struct SqlStatement(string Sql, bool Vertical, int Line, 
 // string, a `quoted identifier`, a $$ dollar-quoted text $$, or a comment. Holding the state in an object (rather than
 // re-scanning a whole string) lets callers feed a file line by line instead of loading it whole,
 // and lets the prompt ask whether what's been typed so far is finished.
-public sealed class SqlScanner
+//
+// A shell command such as `\plan table`, `\dt`, `use shop` or `backup list` ends at the end of its
+// line, as in psql. A ';' after it is optional. Without this rule, a command with no ';' took the
+// statement on the next line as its argument, and that statement did not run (see LineCommandAt).
+public sealed partial class SqlScanner
 {
     private readonly StringBuilder current = new();
 
@@ -43,11 +48,20 @@ public sealed class SqlScanner
     private bool hasContent;
     private char lastContentChar;
 
+    // The pending statement is a shell command that ends at the line break.
+    private bool inLineCommand;
+
     /// <summary>
     /// Inside a string literal, a quoted identifier or a dollar-quoted text, so the statement can't
     /// be over.
     /// </summary>
     public bool InsideQuotes => inSingleQuote || inDoubleQuote || inBacktick || dollarQuote is not null;
+
+    /// <summary>
+    /// The pending statement is a shell command that ends at the line break. It is complete as it is:
+    /// a quote or a parenthesis in it does not continue it on the next line.
+    /// </summary>
+    public bool InsideLineCommand => inLineCommand;
 
     /// <summary>Inside an unterminated /* … */. A line comment self-terminates, so it doesn't count.</summary>
     public bool InsideBlockComment => inBlockComment;
@@ -74,6 +88,21 @@ public sealed class SqlScanner
 
             char c = text[i];
             char next = i + 1 < text.Length ? text[i + 1] : '\0';
+
+            // The line break ends a shell command, also after a comment or an open quote on its line.
+            if (c == '\n' && inLineCommand)
+            {
+                inSingleQuote = inDoubleQuote = inBacktick = inLineComment = inBlockComment = false;
+                dollarQuote = null;
+
+                // The line break is not part of the command. A cursor at the start of the next line is
+                // on the next statement.
+                if (TryTake(vertical: false, out SqlStatement command, end: at - 1))
+                    yield return command;
+
+                Skip(c);
+                continue;
+            }
 
             if (inLineComment)
             {
@@ -198,6 +227,9 @@ public sealed class SqlScanner
                 continue;
             }
 
+            if (!hasContent && LineCommandAt(text, i))
+                inLineCommand = true;
+
             // MySQL-style \G terminator: ends the statement and requests vertical output.
             if (c == '\\' && next == 'G')
             {
@@ -260,6 +292,60 @@ public sealed class SqlScanner
         return i < text.Length && text[i] == '$' ? text[start..(i + 1)] : null;
     }
 
+    /// <summary>
+    /// Whether a shell command that ends at its line break starts at <paramref name="start"/>, the first
+    /// character of a statement. These are:
+    /// <list type="bullet">
+    /// <item>A <c>\</c> and a name, as in <c>\plan</c>, <c>\dt+</c> or <c>\?</c>. No SQL starts with
+    /// a backslash.</item>
+    /// <item>A <c>/</c> and the name of a shell command, as in <c>/plan</c> or <c>/d</c>. A <c>/</c> and
+    /// another name stays SQL.</item>
+    /// <item><c>use</c> and <c>backup</c>. They are not SQL: the shell runs them itself.</item>
+    /// </list>
+    /// <c>\G</c> is a terminator, not a command. <c>\export</c> and <c>/export</c> end at a ';', as SQL
+    /// does, because their last argument is a query, and a query can take more than one line.
+    /// </summary>
+    internal static bool LineCommandAt(string text, int start)
+    {
+        char first = text[start];
+
+        if (first is '\\' or '/')
+        {
+            int end = start + 1;
+
+            while (end < text.Length && (char.IsAsciiLetter(text[end]) || text[end] == '?'))
+                end++;
+
+            string name = text[(start + 1)..end];
+
+            if (end < text.Length && text[end] == '+')
+                end++;
+
+            if (name.Length == 0 || !EndsWord(text, end) || name.Equals("export", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            return first == '\\' ? name != "G" : SlashCommandName().IsMatch(name);
+        }
+
+        return StartsWord(text, start, "use") || StartsWord(text, start, "backup");
+    }
+
+    // The names that the shell knows after a '/' (see SqlVocabulary.SlashCommands), other than export.
+    [GeneratedRegex("^(?:d[tvmsi]*|df|l|plan|help|quit|exit)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SlashCommandName();
+
+    private static bool StartsWord(string text, int start, string word)
+    {
+        return string.Compare(text, start, word, 0, word.Length, StringComparison.OrdinalIgnoreCase) == 0
+               && EndsWord(text, start + word.Length);
+    }
+
+    // A name ends at white space, at a ';', or at the end of the text.
+    private static bool EndsWord(string text, int end)
+    {
+        return end >= text.Length || char.IsWhiteSpace(text[end]) || text[end] == ';';
+    }
+
     /// <summary>Yields a final statement left unterminated at the end of the input, if any.</summary>
     public IEnumerable<SqlStatement> Flush()
     {
@@ -308,7 +394,8 @@ public sealed class SqlScanner
         current.Append(' ');
     }
 
-    private bool TryTake(bool vertical, out SqlStatement statement)
+    // `end` is the offset of the last character of the statement, when it is not the terminator.
+    private bool TryTake(bool vertical, out SqlStatement statement, int? end = null)
     {
         string sql = current.ToString().Trim();
         int firstLine = statementLine;
@@ -317,6 +404,7 @@ public sealed class SqlScanner
         current.Clear();
         parenDepth = 0;
         hasContent = false;
+        inLineCommand = false;
         lastContentChar = '\0';
         statementLine = line;
 
@@ -327,7 +415,7 @@ public sealed class SqlScanner
             return false;
         }
 
-        statement = new SqlStatement(sql, vertical, firstLine, Start: statementStart, End: at);
+        statement = new SqlStatement(sql, vertical, firstLine, Start: statementStart, End: end ?? at);
         return true;
     }
 }

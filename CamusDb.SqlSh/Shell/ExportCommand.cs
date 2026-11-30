@@ -23,17 +23,13 @@ internal static class ExportCommand
         if (!TryParseExportArguments(arguments, out string formatName, out string? path, out string query)
             || !TryParseExportFormat(formatName, out OutputFormat format))
         {
-            AnsiConsole.MarkupLine("[red]Usage: \\export csv|json|yaml [[to <file>]] <query>[/]\n");
-            return;
+            throw new ShellUsageException("Usage: \\export csv|json|yaml [to <file>] <query>");
         }
 
         bool systemLevel = IsSystemLevelQuery(query);
 
         if (!systemLevel && !IsQueryable(query))
-        {
-            AnsiConsole.MarkupLine("[red]\\export needs a statement that returns rows, such as SELECT or SHOW.[/]\n");
-            return;
-        }
+            throw new ShellUsageException("\\export needs a statement that returns rows, such as SELECT or SHOW.");
 
         // A query can still write: ANALYZE, a locking read, or a call of nextval.
         if (session.ReadOnly)

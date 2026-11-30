@@ -45,6 +45,20 @@ server, so `SELECT 5 # -1` returns `-6`. A `#` comment line between two statemen
 `;` that ends a statement, is a comment. The shell accepts doubled quotes (`'it''s'`) and backslash
 escapes (`'it\'s'`). It removes comments before it sends a statement.
 
-The shell stops at the first failure and shows the file and line. `--force` continues past
-failures and shows a summary at the end. A failure in an open transaction always stops the file.
-A `use` in an open transaction also stops it.
+A shell command ends at the end of its line, as in psql. A semicolon after it is optional:
+
+```sql
+\plan table
+use northwind
+\dt
+insert into users (id, name) values (1, 'Ada');
+```
+
+This applies to the `\` commands, the same commands with `/`, `use` and `backup`. `\export` is
+different: it ends at a semicolon, because its query can take more than one line.
+
+The shell stops at the first failure and shows the file and line. A shell command with a bad
+argument, such as `\plan tables`, is a failure too. `--force` continues past failures and shows a
+summary at the end. A failure in an open transaction always stops the file. A `use` in an open
+transaction also stops it. A shell command with a bad argument does not reach the server, so in an
+open transaction `--force` continues past it, and the transaction stays open.

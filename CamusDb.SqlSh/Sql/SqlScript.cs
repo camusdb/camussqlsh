@@ -56,6 +56,10 @@ internal static class SqlScript
         {
         }
 
+        // A shell command ends at its line, so a quote or a parenthesis in it does not continue it.
+        if (scanner.InsideLineCommand)
+            return false;
+
         if (scanner.InsideQuotes || scanner.InsideBlockComment || scanner.ParenDepth > 0)
             return true;
 

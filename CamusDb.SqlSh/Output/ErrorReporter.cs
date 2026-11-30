@@ -27,6 +27,15 @@ internal static class ErrorReporter
             return;
         }
 
+        // A shell command with a bad argument. The shell did not send anything to the server.
+        if (ex is ShellUsageException usage)
+        {
+            AnsiConsole.MarkupLine("[red]{0}[/]", Markup.Escape(usage.Message));
+            AnsiConsole.WriteLine();
+            usage.WriteDetails?.Invoke();
+            return;
+        }
+
         // The user stopped the statement with ESC or Ctrl+C. That is not an error of the statement.
         if (ex is StatementCancelledException cancelled)
         {

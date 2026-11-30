@@ -7,14 +7,14 @@
  */
 
 using CamusDB.Client;
-using Spectre.Console;
 using System.Diagnostics;
 
 internal static class BackupCommand
 {
-    // Runs one `backup …` subcommand against the node's backup admin API. A usage mistake is reported and
-    // swallowed the way `use` does it; a server-side failure is left to propagate, so it reaches
-    // WriteStatementError with its CADB code and aborts a script the way a failed statement does.
+    // Runs one `backup …` subcommand against the node's backup admin API. A usage mistake throws
+    // ShellUsageException: the prompt shows it and goes on, and a script stops with exit status 1. A
+    // server-side failure is left to propagate, so it reaches WriteStatementError with its CADB code and
+    // aborts a script the way a failed statement does.
     internal static async Task ExecuteAsync(CamusConnection connection, string arguments)
     {
         string[] parts = arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -35,8 +35,7 @@ internal static class BackupCommand
             {
                 if (parts.Length > 1)
                 {
-                    AnsiConsole.MarkupLine("[red]Usage: backup {0}[/]\n", subcommand);
-                    return;
+                    throw new ShellUsageException($"Usage: backup {subcommand}");
                 }
 
                 CamusBackupInfo info = subcommand == "full"
@@ -51,8 +50,7 @@ internal static class BackupCommand
             {
                 if (parts.Length != 2)
                 {
-                    AnsiConsole.MarkupLine("[red]Usage: backup incremental <parent-backup-id>[/]\n");
-                    return;
+                    throw new ShellUsageException("Usage: backup incremental <parent-backup-id>");
                 }
 
                 CamusBackupInfo info = await connection.Backups.TakeIncrementalBackupAsync(TrimBackupId(parts[1]));
@@ -65,8 +63,7 @@ internal static class BackupCommand
             {
                 if (parts.Length > 1)
                 {
-                    AnsiConsole.MarkupLine("[red]Usage: backup list[/]\n");
-                    return;
+                    throw new ShellUsageException("Usage: backup list");
                 }
 
                 IReadOnlyList<CamusBackupInfo> catalog = await connection.Backups.ListBackupsAsync();
@@ -79,8 +76,7 @@ internal static class BackupCommand
             {
                 if (parts.Length != 2)
                 {
-                    AnsiConsole.MarkupLine("[red]Usage: backup chain <leaf-backup-id>[/]\n");
-                    return;
+                    throw new ShellUsageException("Usage: backup chain <leaf-backup-id>");
                 }
 
                 IReadOnlyList<CamusBackupInfo> chain = await connection.Backups.GetChainAsync(TrimBackupId(parts[1]));
@@ -98,8 +94,7 @@ internal static class BackupCommand
 
                 if (parts.Length > 1 && !preview)
                 {
-                    AnsiConsole.MarkupLine("[red]Usage: backup gc [[preview]][/]\n");
-                    return;
+                    throw new ShellUsageException("Usage: backup gc [preview]");
                 }
 
                 CamusBackupGcResult result = preview
@@ -111,9 +106,7 @@ internal static class BackupCommand
             }
 
             default:
-                AnsiConsole.MarkupLine("[red]Unknown backup command: {0}[/]\n", Markup.Escape(parts[0]));
-                BackupReport.WriteUsage();
-                return;
+                throw new ShellUsageException($"Unknown backup command: {parts[0]}", BackupReport.WriteUsage);
         }
     }
 
