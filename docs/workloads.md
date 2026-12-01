@@ -26,4 +26,16 @@ camus-cli workload init bank --database demo --rows 5000
 camus-cli workload run tpcc --concurrency 4 --duration 120
 ```
 
+## What `run` reports
+
+`run` prints a line each second, and a summary at the end:
+
+- `ops`: the operations that completed. For a write, the server answered the commit.
+- `errors`: the operations that failed before the commit, or whose commit the server refused (a conflict, for example).
+- `unknown`: the writes whose commit went out, but got no answer (a timeout or a lost connection, for example). The server can have applied them.
+
+After a run with no faults, the rows that `run bank` adds to `transactions` equal `ops` plus `unknown`.
+
+At the end of the duration, each worker completes the operation in flight, then stops. Thus `run` can take a little longer than `--duration`. Ctrl+C stops the workers in the same way. Press Ctrl+C a second time to cancel the operations in flight.
+
 See [Workload Utility](https://camusdb.github.io/docs/workload-utility/).

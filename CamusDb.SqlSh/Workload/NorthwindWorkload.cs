@@ -8,7 +8,6 @@
 
 using CamusDB.Client;
 using Spectre.Console;
-using System.Diagnostics;
 using static WorkloadHelpers;
 
 internal static class NorthwindWorkload
@@ -311,115 +310,70 @@ internal static class NorthwindWorkload
     internal static async Task RunAsync(CamusConnection conn, int concurrency, int durationSeconds, CamusTransactionOptions txOptions)
     {
         AnsiConsole.MarkupLine("Starting northwind workload: [blue]{0}[/] workers, [blue]{1}s[/] duration", concurrency, durationSeconds);
-        AnsiConsole.MarkupLine("Press [grey]Ctrl+C[/] to stop early.\n");
 
-        using CancellationTokenSource cts = new(TimeSpan.FromSeconds(durationSeconds));
-        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-
-        long totalOps = 0;
-        long totalErrors = 0;
         long nextOrderId = 2000;
-        Stopwatch sw = Stopwatch.StartNew();
 
         string[] custIds = Customers.Select(c => c.Id).ToArray();
         string[] countries = ["Germany", "Mexico", "UK", "Sweden", "France", "Spain", "Canada", "Argentina", "Brazil", "Switzerland"];
 
-        Task statsPrinter = Task.Run(async () =>
-        {
-            long lastOps = 0;
-            while (!cts.Token.IsCancellationRequested)
-            {
-                try { await Task.Delay(1000, cts.Token); } catch { break; }
-                long ops = Interlocked.Read(ref totalOps);
-                long errs = Interlocked.Read(ref totalErrors);
-                AnsiConsole.MarkupLine("  {0,6:F1}s  ops: [green]{1,8}[/]  ops/sec: [green]{2,6}[/]  errors: [red]{3}[/]",
-                    sw.Elapsed.TotalSeconds, ops, ops - lastOps, errs);
-                lastOps = ops;
-            }
-        });
-
-        Task[] workers = Enumerable.Range(0, concurrency).Select(workerIdx => Task.Run(async () =>
+        await WorkloadRun.RunAsync(concurrency, durationSeconds, workerIdx =>
         {
             Random rng = new(workerIdx);
-            while (!cts.Token.IsCancellationRequested)
+
+            return async ct =>
             {
-                try
+                int op = rng.Next(5); // 0-1 = reads, 2-4 = writes
+                if (op <= 1)
                 {
-                    int op = rng.Next(5); // 0-1 = reads, 2-4 = writes
-                    if (op <= 1)
+                    await QueryWithParams(conn, ProductsByCategorySql,
+                    [
+                        P("@category_id", ColumnType.Integer64, (long)rng.Next(1, 9)),
+                    ], ct);
+                    return;
+                }
+
+                long orderId = Interlocked.Increment(ref nextOrderId);
+                string custId = custIds[rng.Next(custIds.Length)];
+                long empId = rng.Next(1, 6);
+                string orderDate = DateTime.UtcNow.ToString("yyyy-MM-dd");
+                string shipCountry = countries[rng.Next(countries.Length)];
+
+                int detailCount = rng.Next(1, 3);
+                HashSet<int> used = [];
+                List<(int ProdId, long Qty)> lines = [];
+                for (int d = 0; d < detailCount; d++)
+                {
+                    int prodId;
+                    do { prodId = rng.Next(1, 21); } while (!used.Add(prodId));
+                    lines.Add((prodId, rng.Next(1, 20)));
+                }
+
+                // The order header and its lines are one atomic unit, so a partially-written
+                // order can never be observed by the read side.
+                await RunTransactionAsync(conn, txOptions, async tx =>
+                {
+                    await ExecWithParams(conn, OrderInsertSql,
+                    [
+                        P("@order_id", ColumnType.Integer64, orderId),
+                        P("@customer_id", ColumnType.String, custId),
+                        P("@employee_id", ColumnType.Integer64, empId),
+                        P("@order_date", ColumnType.String, orderDate),
+                        P("@ship_country", ColumnType.String, shipCountry),
+                    ], tx, ct);
+
+                    foreach ((int prodId, long qty) in lines)
                     {
-                        await QueryWithParams(conn, ProductsByCategorySql,
+                        await ExecWithParams(conn, OrderDetailInsertSql,
                         [
-                            P("@category_id", ColumnType.Integer64, (long)rng.Next(1, 9)),
-                        ], cts.Token);
+                            P("@order_id", ColumnType.Integer64, orderId),
+                            P("@product_id", ColumnType.Integer64, (long)prodId),
+                            P("@unit_price", ColumnType.Float64, Products[prodId - 1].Price),
+                            P("@quantity", ColumnType.Integer64, qty),
+                            P("@discount", ColumnType.Float64, 0.0),
+                        ], tx, ct);
                     }
-                    else
-                    {
-                        long orderId = Interlocked.Increment(ref nextOrderId);
-                        string custId = custIds[rng.Next(custIds.Length)];
-                        long empId = rng.Next(1, 6);
-                        string orderDate = DateTime.UtcNow.ToString("yyyy-MM-dd");
-                        string shipCountry = countries[rng.Next(countries.Length)];
-
-                        int detailCount = rng.Next(1, 3);
-                        HashSet<int> used = [];
-                        List<(int ProdId, long Qty)> lines = [];
-                        for (int d = 0; d < detailCount; d++)
-                        {
-                            int prodId;
-                            do { prodId = rng.Next(1, 21); } while (!used.Add(prodId));
-                            lines.Add((prodId, rng.Next(1, 20)));
-                        }
-
-                        // The order header and its lines are one atomic unit, so a partially-written
-                        // order can never be observed by the read side.
-                        CamusTransaction tx = await conn.BeginTransactionAsync(txOptions, cts.Token);
-                        try
-                        {
-                            await ExecWithParams(conn, OrderInsertSql,
-                            [
-                                P("@order_id", ColumnType.Integer64, orderId),
-                                P("@customer_id", ColumnType.String, custId),
-                                P("@employee_id", ColumnType.Integer64, empId),
-                                P("@order_date", ColumnType.String, orderDate),
-                                P("@ship_country", ColumnType.String, shipCountry),
-                            ], tx, cts.Token);
-
-                            foreach ((int prodId, long qty) in lines)
-                            {
-                                await ExecWithParams(conn, OrderDetailInsertSql,
-                                [
-                                    P("@order_id", ColumnType.Integer64, orderId),
-                                    P("@product_id", ColumnType.Integer64, (long)prodId),
-                                    P("@unit_price", ColumnType.Float64, Products[prodId - 1].Price),
-                                    P("@quantity", ColumnType.Integer64, qty),
-                                    P("@discount", ColumnType.Float64, 0.0),
-                                ], tx, cts.Token);
-                            }
-
-                            await tx.CommitAsync(cts.Token);
-                        }
-                        catch
-                        {
-                            try { await tx.RollbackAsync(); } catch { }
-                            throw;
-                        }
-                    }
-
-                    Interlocked.Increment(ref totalOps);
-                }
-                catch
-                {
-                    Interlocked.Increment(ref totalErrors);
-                }
-            }
-        })).ToArray();
-
-        await Task.WhenAll(workers);
-        await statsPrinter;
-
-        double elapsed = sw.Elapsed.TotalSeconds;
-        AnsiConsole.MarkupLine("\n[green]Done:[/] {0} ops in {1:F1}s ({2:F1} ops/sec), {3} errors",
-            totalOps, elapsed, elapsed > 0 ? totalOps / elapsed : 0, totalErrors);
+                }, ct);
+            };
+        });
     }
 }

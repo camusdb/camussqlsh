@@ -36,7 +36,7 @@ internal sealed class FakeRestNode : IAsyncDisposable
 
     // `nonQueryBody` and `ddlBody` replace the replies of /execute-sql-non-query and /execute-sql-ddl,
     // for example to add a warning. `respond` comes first: it gives the reply to a request, or null
-    // for the fixed reply.
+    // for the fixed reply. The node serves one request at a time.
     public FakeRestNode(
         int pingStatus = 200,
         string pingBody = """{"status":"ok"}""",
@@ -109,11 +109,20 @@ internal sealed class FakeRestNode : IAsyncDisposable
 
             byte[] bytes = Encoding.UTF8.GetBytes(reply);
 
-            context.Response.StatusCode = status;
-            context.Response.ContentType = "application/json";
-            context.Response.ContentLength64 = bytes.Length;
-            await context.Response.OutputStream.WriteAsync(bytes);
-            context.Response.Close();
+            try
+            {
+                context.Response.StatusCode = status;
+                context.Response.ContentType = "application/json";
+                context.Response.ContentLength64 = bytes.Length;
+                await context.Response.OutputStream.WriteAsync(bytes);
+                context.Response.Close();
+            }
+            catch (Exception)
+            {
+                // The client went away before the reply, for example after a cancel. The node serves
+                // the next request.
+                context.Response.Abort();
+            }
         }
     }
 

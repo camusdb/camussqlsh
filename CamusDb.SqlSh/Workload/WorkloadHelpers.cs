@@ -47,6 +47,56 @@ internal static class WorkloadHelpers
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    /// <summary>
+    /// Runs <paramref name="body"/> in one transaction of the <c>run</c> phase, then commits it.
+    ///
+    /// <para>A failure before the commit, or a commit that the server refused, rolls the transaction
+    /// back: nothing applied. A commit that went out and got no verdict (see
+    /// <see cref="CommitOutcome.IsUnknown"/>) throws <see cref="CommitOutcomeUnknownException"/> and has
+    /// no rollback: the server can have applied the commit, and a rollback would only race it.
+    /// <see cref="WorkloadRun"/> counts that case apart from the errors.</para>
+    /// </summary>
+    internal static async Task RunTransactionAsync(
+        CamusConnection conn, CamusTransactionOptions txOptions, Func<CamusTransaction, Task> body, CancellationToken ct = default)
+    {
+        CamusTransaction tx = await conn.BeginTransactionAsync(txOptions, ct);
+        bool committing = false;
+
+        try
+        {
+            await body(tx);
+
+            committing = true;
+            await tx.CommitAsync(ct);
+        }
+        catch (Exception ex) when (committing && CommitOutcome.IsUnknown(ex))
+        {
+            throw new CommitOutcomeUnknownException(ex);
+        }
+        catch
+        {
+            try { await tx.RollbackAsync(); } catch { }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Runs one write with no transaction in the <c>run</c> phase. The statement commits on its own, so a
+    /// failure with no verdict throws <see cref="CommitOutcomeUnknownException"/>, as a commit does in
+    /// <see cref="RunTransactionAsync"/>.
+    /// </summary>
+    internal static async Task ExecWriteAsync(CamusConnection conn, string sql, Param[] parameters, CancellationToken ct = default)
+    {
+        try
+        {
+            await ExecWithParams(conn, sql, parameters, tx: null, ct);
+        }
+        catch (Exception ex) when (CommitOutcome.IsUnknown(ex))
+        {
+            throw new CommitOutcomeUnknownException(ex);
+        }
+    }
+
     /// <summary>Runs a query with bound parameters and drains the reader, returning the row count.</summary>
     internal static async Task<int> QueryWithParams(
         CamusConnection conn, string sql, Param[] parameters, CancellationToken ct = default)

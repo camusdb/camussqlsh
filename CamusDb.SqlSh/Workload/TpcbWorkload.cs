@@ -8,7 +8,6 @@
 
 using CamusDB.Client;
 using Spectre.Console;
-using System.Diagnostics;
 using static WorkloadHelpers;
 
 /// <summary>
@@ -224,52 +223,11 @@ internal static class TpcbWorkload
                 "([blue]--rows {0}[/] gives 10 branches) to spread the writes.", AccountsPerBranch * 10);
         }
 
-        AnsiConsole.MarkupLine("Press [grey]Ctrl+C[/] to stop early.\n");
-
-        using CancellationTokenSource cts = new(TimeSpan.FromSeconds(durationSeconds));
-        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-
-        long totalOps = 0;
-        long totalErrors = 0;
-        Stopwatch sw = Stopwatch.StartNew();
-
-        Task statsPrinter = Task.Run(async () =>
-        {
-            long lastOps = 0;
-            while (!cts.Token.IsCancellationRequested)
-            {
-                try { await Task.Delay(1000, cts.Token); } catch { break; }
-                long ops = Interlocked.Read(ref totalOps);
-                long errs = Interlocked.Read(ref totalErrors);
-                AnsiConsole.MarkupLine("  {0,6:F1}s  ops: [green]{1,8}[/]  ops/sec: [green]{2,6}[/]  errors: [red]{3}[/]",
-                    sw.Elapsed.TotalSeconds, ops, ops - lastOps, errs);
-                lastOps = ops;
-            }
-        });
-
-        Task[] workers = Enumerable.Range(0, concurrency).Select(workerIdx => Task.Run(async () =>
+        await WorkloadRun.RunAsync(concurrency, durationSeconds, workerIdx =>
         {
             Random rng = new(workerIdx);
-            while (!cts.Token.IsCancellationRequested)
-            {
-                try
-                {
-                    await TxAccountUpdate(conn, txOptions, rng, accountCount, tellerCount, branchCount, cts.Token);
-                    Interlocked.Increment(ref totalOps);
-                }
-                catch
-                {
-                    Interlocked.Increment(ref totalErrors);
-                }
-            }
-        })).ToArray();
-
-        await Task.WhenAll(workers);
-        await statsPrinter;
-
-        double elapsed = sw.Elapsed.TotalSeconds;
-        AnsiConsole.MarkupLine("\n[green]Done:[/] {0} ops in {1:F1}s ({2:F1} tps), {3} errors",
-            totalOps, elapsed, elapsed > 0 ? totalOps / elapsed : 0, totalErrors);
+            return ct => TxAccountUpdate(conn, txOptions, rng, accountCount, tellerCount, branchCount, ct);
+        }, rateUnit: "tps");
     }
 
     // -------------------------------------------------------------------------
@@ -294,8 +252,7 @@ internal static class TpcbWorkload
         long accountId = PickAccount(rng, accountCount, branchCount, branchId);
         long delta = rng.NextInt64(-999_999L, 1_000_000L);
 
-        CamusTransaction tx = await conn.BeginTransactionAsync(txOptions, ct);
-        try
+        await RunTransactionAsync(conn, txOptions, async tx =>
         {
             await ExecWithParams(conn, UpdateAccountSql,
             [
@@ -326,14 +283,7 @@ internal static class TpcbWorkload
                 ("@branch_id",  ColumnType.Integer64, branchId),
                 ("@delta",      ColumnType.Integer64, delta),
             ], tx, ct);
-
-            await tx.CommitAsync(ct);
-        }
-        catch
-        {
-            try { await tx.RollbackAsync(); } catch { }
-            throw;
-        }
+        }, ct);
     }
 
     // -------------------------------------------------------------------------

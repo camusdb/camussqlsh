@@ -8,7 +8,6 @@
 
 using CamusDB.Client;
 using Spectre.Console;
-using System.Diagnostics;
 using static WorkloadHelpers;
 
 internal static class BankWorkload
@@ -76,7 +75,12 @@ internal static class BankWorkload
         AnsiConsole.MarkupLine("Run [blue]camus-cli workload run bank[/] to start generating transfers.");
     }
 
-    internal static async Task RunAsync(CamusConnection conn, int concurrency, int durationSeconds, CamusTransactionOptions txOptions)
+    /// <summary>
+    /// Moves money between two random accounts in each transaction, and writes the transfer to
+    /// <c>transactions</c>. After a run with no faults, the rows that the run added to
+    /// <c>transactions</c> equal the ops plus the unknown count.
+    /// </summary>
+    internal static async Task<RunTotals> RunAsync(CamusConnection conn, int concurrency, int durationSeconds, CamusTransactionOptions txOptions)
     {
         long accountCount = 0;
         using (CamusCommand countCmd = conn.CreateSelectCommand("SELECT COUNT(*) as cnt FROM accounts"))
@@ -94,95 +98,52 @@ internal static class BankWorkload
         if (accountCount == 0)
         {
             AnsiConsole.MarkupLine("[red]No accounts found.[/] Run [blue]camus-cli workload init bank[/] first.");
-            return;
+            return default;
         }
 
         AnsiConsole.MarkupLine("Starting bank workload: [blue]{0}[/] workers, [blue]{1}s[/] duration, [blue]{2}[/] accounts",
             concurrency, durationSeconds, accountCount);
-        AnsiConsole.MarkupLine("Press [grey]Ctrl+C[/] to stop early.\n");
 
-        using CancellationTokenSource cts = new(TimeSpan.FromSeconds(durationSeconds));
-        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-
-        long totalOps = 0;
-        long totalErrors = 0;
         long txCounter = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        Stopwatch sw = Stopwatch.StartNew();
 
-        Task statsPrinter = Task.Run(async () =>
-        {
-            long lastOps = 0;
-            while (!cts.Token.IsCancellationRequested)
-            {
-                try { await Task.Delay(1000, cts.Token); } catch { break; }
-                long ops = Interlocked.Read(ref totalOps);
-                long errs = Interlocked.Read(ref totalErrors);
-                AnsiConsole.MarkupLine("  {0,6:F1}s  ops: [green]{1,8}[/]  ops/sec: [green]{2,6}[/]  errors: [red]{3}[/]",
-                    sw.Elapsed.TotalSeconds, ops, ops - lastOps, errs);
-                lastOps = ops;
-            }
-        });
-
-        Task[] workers = Enumerable.Range(0, concurrency).Select(workerIdx => Task.Run(async () =>
+        return await WorkloadRun.RunAsync(concurrency, durationSeconds, workerIdx =>
         {
             Random rng = new(workerIdx);
-            while (!cts.Token.IsCancellationRequested)
+
+            return async ct =>
             {
-                try
+                int from = (int)(rng.NextInt64(1, accountCount + 1));
+                int to;
+                do { to = (int)(rng.NextInt64(1, accountCount + 1)); } while (to == from);
+                long amount = rng.NextInt64(100L, 10_000L); // $1–$100 in cents
+
+                long txId = Interlocked.Increment(ref txCounter);
+                string ts = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss");
+
+                await RunTransactionAsync(conn, txOptions, async tx =>
                 {
-                    int from = (int)(rng.NextInt64(1, accountCount + 1));
-                    int to;
-                    do { to = (int)(rng.NextInt64(1, accountCount + 1)); } while (to == from);
-                    long amount = rng.NextInt64(100L, 10_000L); // $1–$100 in cents
+                    await ExecWithParams(conn, DebitSql,
+                    [
+                        P("@amount", ColumnType.Integer64, amount),
+                        P("@id", ColumnType.Integer64, (long)from),
+                    ], tx, ct);
 
-                    long txId = Interlocked.Increment(ref txCounter);
-                    string ts = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss");
+                    await ExecWithParams(conn, CreditSql,
+                    [
+                        P("@amount", ColumnType.Integer64, amount),
+                        P("@id", ColumnType.Integer64, (long)to),
+                    ], tx, ct);
 
-                    CamusTransaction tx = await conn.BeginTransactionAsync(txOptions, cts.Token);
-                    try
-                    {
-                        await ExecWithParams(conn, DebitSql,
-                        [
-                            P("@amount", ColumnType.Integer64, amount),
-                            P("@id", ColumnType.Integer64, (long)from),
-                        ], tx, cts.Token);
-
-                        await ExecWithParams(conn, CreditSql,
-                        [
-                            P("@amount", ColumnType.Integer64, amount),
-                            P("@id", ColumnType.Integer64, (long)to),
-                        ], tx, cts.Token);
-
-                        await ExecWithParams(conn, TransferInsertSql,
-                        [
-                            P("@id", ColumnType.Integer64, txId),
-                            P("@debit_account", ColumnType.Integer64, (long)from),
-                            P("@credit_account", ColumnType.Integer64, (long)to),
-                            P("@amount", ColumnType.Integer64, amount),
-                            P("@created_at", ColumnType.String, ts),
-                        ], tx, cts.Token);
-
-                        await tx.CommitAsync(cts.Token);
-                        Interlocked.Increment(ref totalOps);
-                    }
-                    catch
-                    {
-                        try { await tx.RollbackAsync(); } catch { }
-                        Interlocked.Increment(ref totalErrors);
-                    }
-                }
-                catch
-                {
-                    Interlocked.Increment(ref totalErrors);
-                }
-            }
-        })).ToArray();
-
-        await Task.WhenAll(workers);
-        await statsPrinter;
-
-        double elapsed = sw.Elapsed.TotalSeconds;
-        AnsiConsole.MarkupLine("\n[green]Done:[/] {0} ops in {1:F1}s ({2:F1} ops/sec), {3} errors",
-            totalOps, elapsed, elapsed > 0 ? totalOps / elapsed : 0, totalErrors);
+                    await ExecWithParams(conn, TransferInsertSql,
+                    [
+                        P("@id", ColumnType.Integer64, txId),
+                        P("@debit_account", ColumnType.Integer64, (long)from),
+                        P("@credit_account", ColumnType.Integer64, (long)to),
+                        P("@amount", ColumnType.Integer64, amount),
+                        P("@created_at", ColumnType.String, ts),
+                    ], tx, ct);
+                }, ct);
+            };
+        });
     }
 }

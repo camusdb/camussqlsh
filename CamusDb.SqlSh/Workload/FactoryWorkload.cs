@@ -8,7 +8,6 @@
 
 using CamusDB.Client;
 using Spectre.Console;
-using System.Diagnostics;
 using static WorkloadHelpers;
 
 internal static class FactoryWorkload
@@ -250,119 +249,75 @@ internal static class FactoryWorkload
 
         AnsiConsole.MarkupLine("Starting factory workload: [blue]{0}[/] workers, [blue]{1}s[/] duration, [blue]{2}[/] robots, [blue]{3}[/] customers",
             concurrency, durationSeconds, robotIds.Count, customerIds.Count);
-        AnsiConsole.MarkupLine("Press [grey]Ctrl+C[/] to stop early.\n");
-
-        using CancellationTokenSource cts = new(TimeSpan.FromSeconds(durationSeconds));
-        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
-
-        long totalOps = 0;
-        long totalErrors = 0;
-        Stopwatch sw = Stopwatch.StartNew();
-
-        Task statsPrinter = Task.Run(async () =>
-        {
-            long lastOps = 0;
-            while (!cts.Token.IsCancellationRequested)
-            {
-                try { await Task.Delay(1000, cts.Token); } catch { break; }
-                long ops = Interlocked.Read(ref totalOps);
-                long errs = Interlocked.Read(ref totalErrors);
-                AnsiConsole.MarkupLine("  {0,6:F1}s  ops: [green]{1,8}[/]  ops/sec: [green]{2,6}[/]  errors: [red]{3}[/]",
-                    sw.Elapsed.TotalSeconds, ops, ops - lastOps, errs);
-                lastOps = ops;
-            }
-        });
-
-        Task[] workers = Enumerable.Range(0, concurrency).Select(workerIdx => Task.Run(async () =>
+        await WorkloadRun.RunAsync(concurrency, durationSeconds, workerIdx =>
         {
             Random rng = new(workerIdx);
-            while (!cts.Token.IsCancellationRequested)
+
+            return async ct =>
             {
-                try
-                {
-                    int op = rng.Next(6);
-                    string robotId = robotIds[rng.Next(robotIds.Count)];
-                    string custId = customerIds[rng.Next(customerIds.Count)];
+                int op = rng.Next(6);
+                string robotId = robotIds[rng.Next(robotIds.Count)];
+                string custId = customerIds[rng.Next(customerIds.Count)];
 
-                    if (op <= 1)
+                if (op <= 1)
+                {
+                    // read: list inventory for a robot kind
+                    await QueryWithParams(conn, InventoryByKindSql,
+                    [
+                        P("@kind", ColumnType.String, Kinds[rng.Next(Kinds.Length)]),
+                    ], ct);
+                }
+                else if (op == 2)
+                {
+                    // read: list orders for a customer
+                    await QueryWithParams(conn, OrdersByCustomerSql,
+                    [
+                        P("@customer_id", ColumnType.Id, custId),
+                    ], ct);
+                }
+                else if (op == 3)
+                {
+                    // write: place a new order and decrement inventory
+                    double total = Prices[rng.Next(Prices.Length)];
+
+                    await RunTransactionAsync(conn, txOptions, async tx =>
                     {
-                        // read: list inventory for a robot kind
-                        await QueryWithParams(conn, InventoryByKindSql,
-                        [
-                            P("@kind", ColumnType.String, Kinds[rng.Next(Kinds.Length)]),
-                        ], ct: cts.Token);
-                    }
-                    else if (op == 2)
-                    {
-                        // read: list orders for a customer
-                        await QueryWithParams(conn, OrdersByCustomerSql,
+                        await ExecWithParams(conn, OrderInsertSql,
                         [
                             P("@customer_id", ColumnType.Id, custId),
-                        ], ct: cts.Token);
-                    }
-                    else if (op == 3)
-                    {
-                        // write: place a new order and decrement inventory
-                        CamusTransaction tx = await conn.BeginTransactionAsync(txOptions, cts.Token);
-                        try
-                        {
-                            await ExecWithParams(conn, OrderInsertSql,
-                            [
-                                P("@customer_id", ColumnType.Id, custId),
-                                P("@robot_id", ColumnType.Id, robotId),
-                                P("@status", ColumnType.String, "pending"),
-                                P("@order_date", ColumnType.String, DateTime.UtcNow.ToString("yyyy-MM-dd")),
-                                P("@total", ColumnType.Float64, Prices[rng.Next(Prices.Length)]),
-                            ], tx, cts.Token);
+                            P("@robot_id", ColumnType.Id, robotId),
+                            P("@status", ColumnType.String, "pending"),
+                            P("@order_date", ColumnType.String, DateTime.UtcNow.ToString("yyyy-MM-dd")),
+                            P("@total", ColumnType.Float64, total),
+                        ], tx, ct);
 
-                            await ExecWithParams(conn, DecrementInventorySql,
-                            [
-                                P("@robot_id", ColumnType.Id, robotId),
-                            ], tx, cts.Token);
-
-                            await tx.CommitAsync(cts.Token);
-                        }
-                        catch
-                        {
-                            try { await tx.RollbackAsync(); } catch { }
-                            throw;
-                        }
-                    }
-                    else if (op == 4)
-                    {
-                        // write: mark a delivered order as ownership transfer
-                        await ExecWithParams(conn, OwnershipInsertSql,
+                        await ExecWithParams(conn, DecrementInventorySql,
                         [
                             P("@robot_id", ColumnType.Id, robotId),
-                            P("@customer_id", ColumnType.Id, custId),
-                            P("@acquired_date", ColumnType.String, DateTime.UtcNow.ToString("yyyy-MM-dd")),
-                        ], ct: cts.Token);
-                    }
-                    else
-                    {
-                        // write: restock inventory
-                        await ExecWithParams(conn, RestockInventorySql,
-                        [
-                            P("@quantity", ColumnType.Integer64, (long)rng.Next(1, 11)),
-                            P("@robot_id", ColumnType.Id, robotId),
-                        ], ct: cts.Token);
-                    }
-
-                    Interlocked.Increment(ref totalOps);
+                        ], tx, ct);
+                    }, ct);
                 }
-                catch
+                else if (op == 4)
                 {
-                    Interlocked.Increment(ref totalErrors);
+                    // write: mark a delivered order as ownership transfer
+                    await ExecWriteAsync(conn, OwnershipInsertSql,
+                    [
+                        P("@robot_id", ColumnType.Id, robotId),
+                        P("@customer_id", ColumnType.Id, custId),
+                        P("@acquired_date", ColumnType.String, DateTime.UtcNow.ToString("yyyy-MM-dd")),
+                    ], ct);
                 }
-            }
-        })).ToArray();
-
-        await Task.WhenAll(workers);
-        await statsPrinter;
-
-        double elapsed = sw.Elapsed.TotalSeconds;
-        AnsiConsole.MarkupLine("\n[green]Done:[/] {0} ops in {1:F1}s ({2:F1} ops/sec), {3} errors",
-            totalOps, elapsed, elapsed > 0 ? totalOps / elapsed : 0, totalErrors);
+                else
+                {
+                    // write: restock inventory
+                    await ExecWriteAsync(conn, RestockInventorySql,
+                    [
+                        P("@quantity", ColumnType.Integer64, (long)rng.Next(1, 11)),
+                        P("@robot_id", ColumnType.Id, robotId),
+                    ], ct);
+                }
+            };
+        });
     }
 
     private static async Task<List<string>> LoadIds(CamusConnection conn, string table)
