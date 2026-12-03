@@ -51,6 +51,7 @@ internal sealed class InteractiveShell
         while (true)
         {
             string? lastSql = null;
+            bool lineRead = false;
             try
             {
                 string? sql;
@@ -59,6 +60,8 @@ internal sealed class InteractiveShell
                     sql = await session.LineEditor.ReadLine(CancellationToken.None);
                 else
                     sql = AnsiConsole.Prompt(new TextPrompt<string>("camus> ").AllowEmpty());
+
+                lineRead = true;
 
                 // The editor returns null when Ctrl+C is pressed on an empty prompt.
                 if (sql is null)
@@ -129,6 +132,19 @@ internal sealed class InteractiveShell
                     await session.RefreshFunctionVocabularyAsync();
                 else if (session.Completion is not null && IsTriggerDDL(executableSql) && HasDatabase(session.ConnectionString))
                     await session.Completion.RefreshTriggersAsync(session.Connection);
+            }
+            catch (Exception ex) when (!lineRead && session.LineEditor is null)
+            {
+                // The fallback prompt cannot read a line here. Spectre.Console turns its prompts off when
+                // it sees no terminal, and also when a CI variable such as GITHUB_ACTIONS is set. Each new
+                // read fails in the same way, so the shell stops. Before, it printed the same error again
+                // and again, without end.
+                ErrorReporter.WriteStatementError(ex, sql: null);
+                AnsiConsole.MarkupLine("[red]The prompt cannot read input here.[/] Use [cyan]-e[/] or [cyan]-f[/] to run SQL.");
+                Environment.ExitCode = 1;
+
+                await session.ShutdownAsync();
+                break;
             }
             catch (Exception ex)
             {

@@ -19,7 +19,8 @@ internal static class ConsoleCapture
         return Task.CompletedTask;
     }).GetAwaiter().GetResult();
 
-    public static async Task<string> CaptureAsync(Func<Task> write)
+    // `interactive` set to No gives the console of a CI job: Spectre.Console prompts then fail.
+    public static async Task<string> CaptureAsync(Func<Task> write, InteractionSupport interactive = InteractionSupport.Detect)
     {
         IAnsiConsole previous = AnsiConsole.Console;
         StringWriter recorder = new();
@@ -28,6 +29,7 @@ internal static class ConsoleCapture
         {
             Ansi = AnsiSupport.No,
             ColorSystem = ColorSystemSupport.NoColors,
+            Interactive = interactive,
             Out = new AnsiConsoleOutput(recorder),
         });
         console.Profile.Width = 1000;
