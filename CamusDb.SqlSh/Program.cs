@@ -75,7 +75,7 @@ if (forceRich)
     });
 }
 
-ParserResult<Options> optsResult = Parser.Default.ParseArguments<Options>(CommandLineArgs.NormalizeBuiltInOptions(args));
+ParserResult<Options> optsResult = CommandLineArgs.ParseOptions(args);
 
 Options? opts = optsResult.Value;
 if (opts is null)

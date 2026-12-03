@@ -6,7 +6,6 @@
  */
 
 using CamusDB.Client;
-using CommandLine;
 using NUnit.Framework;
 
 namespace CamusDb.SqlSh.Tests;
@@ -113,6 +112,6 @@ public sealed class TestDatabaseArgument
     // As Program.cs parses the command line.
     private static Options Parse(string[] args)
     {
-        return Parser.Default.ParseArguments<Options>(CommandLineArgs.NormalizeBuiltInOptions(args)).Value;
+        return CommandLineArgs.ParseOptions(args).Value;
     }
 }

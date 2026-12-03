@@ -6,6 +6,9 @@
  * file that was distributed with this source code.
  */
 
+using System.Diagnostics.CodeAnalysis;
+using CommandLine;
+
 // Reads the arguments that the shell takes before CommandLineParser sees them.
 internal static class CommandLineArgs
 {
@@ -68,6 +71,15 @@ internal static class CommandLineArgs
             && (value == "1"
                 || string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(value, "yes", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // CommandLineParser finds the options through reflection on Options. Trimming (Native AOT) cannot
+    // see that use, so it removes the property setters, and the parser then fails on each option with
+    // "Type Options appears to be immutable". The dependency keeps the constructor and the properties.
+    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties, typeof(Options))]
+    internal static ParserResult<Options> ParseOptions(string[] args)
+    {
+        return Parser.Default.ParseArguments<Options>(NormalizeBuiltInOptions(args));
     }
 
     internal static IEnumerable<string> NormalizeBuiltInOptions(IEnumerable<string> args)
