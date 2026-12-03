@@ -11,7 +11,7 @@ server and checks the main paths.
 Install the server with: dotnet tool install CamusDB.Server --tool-path <dir>
 
 The script starts the server on free ports, with its data in a temporary folder, and stops it at the
-end. The shell's state files go to the same folder through XDG_STATE_HOME. On Windows the shell
+end. Without --server, only the checks that need no server run. The shell's state files go to the same folder through XDG_STATE_HOME. On Windows the shell
 ignores XDG_STATE_HOME, so the history check runs there only when CI is set. The checks that need a
 terminal use a pty, so they run on Linux and macOS only.
 
@@ -30,9 +30,18 @@ import time
 import urllib.request
 
 RUN_TIMEOUT = 120
+OUTPUT_LIMIT = 1_000_000
 SERVER_START_TIMEOUT = 120
 IS_WINDOWS = os.name == "nt"
 BACKSLASH = chr(92)
+
+# Spectre.Console reads these CI variables and then turns its prompts off, also in a real terminal.
+# The pty checks remove them, so that the shell sees the terminal of a user.
+SPECTRE_CI_VARIABLES = [
+    "APPVEYOR", "BITBUCKET_COMMIT", "BITBUCKET_REPO_OWNER", "BITBUCKET_REPO_SLUG", "BITRISE_BUILD_URL",
+    "BuildRunner", "CI_SERVER", "ContinuaCI.Version", "GITHUB_ACTIONS", "GO_SERVER_URL", "JENKINS_URL",
+    "TEAMCITY_VERSION", "TF_BUILD", "TRAVIS", "bamboo_buildNumber",
+]
 
 
 def free_port():
@@ -56,7 +65,7 @@ def executable(path):
 class Smoke:
     def __init__(self, cli, server, work):
         self.cli = executable(cli)
-        self.server = executable(server)
+        self.server = executable(server) if server else None
         self.work = work
         self.failures = []
         self.server_proc = None
@@ -128,7 +137,7 @@ class Smoke:
             options["input"] = stdin_text
         return subprocess.run([self.cli, *args], **options)
 
-    def run_piped(self, *args, stdin_text, limit=1_000_000):
+    def run_piped(self, *args, stdin_text, limit=OUTPUT_LIMIT):
         """Runs the shell with input from a pipe, and its output in files, not in memory. A shell that
         loops on its input fills its output fast, so the run stops when the output passes `limit` bytes.
         Returns None when the run stops that way or does not end in RUN_TIMEOUT."""
@@ -297,8 +306,9 @@ class Smoke:
 
     # --- checks with a terminal (pty) --------------------------------------------------------
 
-    def drive(self, args, keys):
-        """Runs the shell in a pty and types the keys. Returns (ended, exit code, output)."""
+    def drive(self, args, keys, extra_env=None):
+        """Runs the shell in a pty and types the keys. Returns (ended, exit code, output). A shell that
+        writes more than OUTPUT_LIMIT bytes is stopped: it loops."""
         import fcntl
         import pty
         import select
@@ -308,7 +318,10 @@ class Smoke:
 
         env = dict(self.env)
         env.pop("NO_COLOR", None)
+        for name in SPECTRE_CI_VARIABLES:
+            env.pop(name, None)
         env["TERM"] = "xterm-256color"
+        env.update(extra_env or {})
 
         pid, fd = pty.fork()
         if pid == 0:
@@ -321,7 +334,7 @@ class Smoke:
             # Reads for up to `seconds`. Stops early when no output came for `quiet` seconds.
             end = time.time() + seconds
             last = time.time()
-            while time.time() < end:
+            while time.time() < end and len(out) <= OUTPUT_LIMIT:
                 ready, _, _ = select.select([fd], [], [], 0.1)
                 if ready:
                     try:
@@ -337,12 +350,15 @@ class Smoke:
 
         read(30, quiet=1.5)
         for key in keys:
-            os.write(fd, key)
+            try:
+                os.write(fd, key)
+            except OSError:  # the shell ended
+                break
             read(10, quiet=1.0)
 
         status = None
         end = time.time() + 15
-        while time.time() < end:
+        while time.time() < end and len(out) <= OUTPUT_LIMIT:
             done, st = os.waitpid(pid, os.WNOHANG)
             if done == pid:
                 status = st
@@ -359,6 +375,7 @@ class Smoke:
         if IS_WINDOWS:
             self.skip("the prompt saves the history at exit", "no pty on Windows")
             self.skip("the TUI saves its tabs at Ctrl+Q", "no pty on Windows")
+            self.skip("the prompt stops when it cannot read", "no pty on Windows")
             return
 
         # A line typed in one burst counts as a paste, so Enter goes on its own.
@@ -380,6 +397,14 @@ class Smoke:
                    and isinstance(tabs, dict) and tabs.get("tabs") == ["select 7 as smoke_tab;"],
                    f"ended={ended} exit code={code} tabs={tabs}\n{output}")
 
+        # With GITHUB_ACTIONS set, Spectre.Console turns the prompts off, and each read of the prompt
+        # fails. The shell must stop with exit code 1. Before, it printed the error again and again.
+        ended, code, output = self.drive(
+            ["-c", self.grpc + ";Database=smoke"], [], extra_env={"GITHUB_ACTIONS": "true"})
+        self.check("the prompt stops when it cannot read",
+                   ended and code == 1 and "The prompt cannot read input here." in output,
+                   f"ended={ended} exit code={code}\n{output}")
+
     @staticmethod
     def read_json(path):
         try:
@@ -394,6 +419,9 @@ class Smoke:
         print(f"Binary: {self.cli} ({os.path.getsize(self.cli) / 1024 / 1024:.1f} MB)", flush=True)
         self.check_command_line()
 
+        if self.server is None:
+            self.skip("the checks that need a server", "no --server")
+            return
         try:
             self.start_server()
         except RuntimeError as ex:
@@ -412,7 +440,8 @@ class Smoke:
 def main():
     parser = argparse.ArgumentParser(description="Smoke test for a Native AOT build of camus-cli.")
     parser.add_argument("--cli", required=True, help="the published binary")
-    parser.add_argument("--server", required=True, help="the camusdb command of the CamusDB.Server tool")
+    parser.add_argument("--server", help="the camusdb command of the CamusDB.Server tool; without it, only "
+                        "the checks that need no server run")
     args = parser.parse_args()
 
     work = tempfile.mkdtemp(prefix="camus-aot-smoke-")

@@ -35,3 +35,10 @@ The workflow `.github/workflows/native-aot.yml` does these steps for six platfor
 `main` and on each pull request: linux-x64, linux-arm64, osx-arm64, osx-x64, win-x64 and win-arm64.
 Native AOT does not compile for another operating system, so each platform builds on its own runner.
 The workflow keeps each binary as an artifact for 14 days.
+
+CamusDB.Server 0.19.0 has no RocksDB library for Windows ARM64, so the server does not start there.
+The win-arm64 job runs the smoke test without `--server`. The test then runs only the checks that
+need no server.
+
+Spectre.Console turns its prompts off when it sees a CI variable such as `GITHUB_ACTIONS`, also in a
+real terminal. The pty checks remove these variables from the shell's environment.

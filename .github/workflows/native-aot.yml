@@ -35,14 +35,15 @@ jobs:
       matrix:
         # Native AOT does not compile for another operating system, so each RID builds on its own OS.
         # Ubuntu 22.04 keeps the glibc requirement of the Linux binaries at 2.35, so they also run on
-        # older distributions.
+        # older distributions. CamusDB.Server 0.19.0 has no RocksDB library for Windows ARM64, so the
+        # server does not start there: that job runs only the checks that need no server.
         include:
           - { rid: linux-x64, os: ubuntu-22.04 }
           - { rid: linux-arm64, os: ubuntu-22.04-arm }
           - { rid: osx-arm64, os: macos-26 }
           - { rid: osx-x64, os: macos-26-intel }
           - { rid: win-x64, os: windows-2025, exe: .exe }
-          - { rid: win-arm64, os: windows-11-arm, exe: .exe }
+          - { rid: win-arm64, os: windows-11-arm, exe: .exe, no-server: true }
     defaults:
       run:
         shell: bash
@@ -73,16 +74,19 @@ jobs:
           -o out/${{ matrix.rid }}
 
       - name: Install the CamusDB server
+        if: ${{ !matrix.no-server }}
         run: >
           dotnet tool install CamusDB.Server
           --version "$CAMUSDB_SERVER_VERSION"
           --tool-path "$RUNNER_TEMP/camusdb-server"
 
       - name: Smoke test
-        run: >
-          python scripts/aot_smoke.py
-          --cli "out/${{ matrix.rid }}/CamusDb.SqlSh${{ matrix.exe }}"
-          --server "$RUNNER_TEMP/camusdb-server/camusdb${{ matrix.exe }}"
+        run: |
+          server=()
+          if [ "${{ matrix.no-server }}" != "true" ]; then
+            server=(--server "$RUNNER_TEMP/camusdb-server/camusdb${{ matrix.exe }}")
+          fi
+          python scripts/aot_smoke.py --cli "out/${{ matrix.rid }}/CamusDb.SqlSh${{ matrix.exe }}" "${server[@]}"
 
       - uses: actions/upload-artifact@v7
         with:
