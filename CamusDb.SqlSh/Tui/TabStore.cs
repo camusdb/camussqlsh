@@ -6,6 +6,7 @@
  */
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace CamusDb.SqlSh.Tui;
 
@@ -16,7 +17,7 @@ namespace CamusDb.SqlSh.Tui;
 /// <para>Earlier versions kept one editor in <c>query.sql</c>. When the tabs file does not exist, that
 /// file becomes the first tab. The old file is not changed or deleted.</para>
 /// </summary>
-internal sealed class TabStore
+internal sealed partial class TabStore
 {
     private sealed class Saved
     {
@@ -24,11 +25,14 @@ internal sealed class TabStore
         public List<string> Tabs { get; set; } = new();
     }
 
-    private static readonly JsonSerializerOptions Options = new()
+    // Native AOT turns off the reflection-based JSON serializer, so the source generator supplies the
+    // type information. Without it, Load and Save fail in their catch blocks and the tabs are lost
+    // with no message.
+    [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
+    [JsonSerializable(typeof(Saved))]
+    private partial class TabJson : JsonSerializerContext
     {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        WriteIndented = true,
-    };
+    }
 
     private readonly string _path;
     private readonly string? _legacyPath;
@@ -51,7 +55,7 @@ internal sealed class TabStore
         {
             if (File.Exists(_path))
             {
-                Saved? saved = JsonSerializer.Deserialize<Saved>(File.ReadAllText(_path), Options);
+                Saved? saved = JsonSerializer.Deserialize(File.ReadAllText(_path), TabJson.Default.Saved);
 
                 if (saved is { Tabs.Count: > 0 })
                     return (saved.Tabs, Math.Clamp(saved.Active, 0, saved.Tabs.Count - 1));
@@ -73,7 +77,7 @@ internal sealed class TabStore
     {
         try
         {
-            string json = JsonSerializer.Serialize(new Saved { Active = active, Tabs = tabs.ToList() }, Options);
+            string json = JsonSerializer.Serialize(new Saved { Active = active, Tabs = tabs.ToList() }, TabJson.Default.Saved);
             File.WriteAllText(_path, json);
         }
         catch

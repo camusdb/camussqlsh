@@ -7,14 +7,22 @@
  */
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 // The statement history file. It is per-user state, so it lives under the user's own profile with
 // owner-only permissions — never in the shared temp directory, where a fixed name would let any
 // other local user read or clobber it (and where a path-separator typo once named the file with
 // a literal ':' in it). --no-history skips the file entirely.
-internal sealed class StatementHistory
+internal sealed partial class StatementHistory
 {
+    // Native AOT turns off the reflection-based JSON serializer, so the source generator supplies the
+    // type information. The options are the defaults, so the file text is the same as before.
+    [JsonSerializable(typeof(List<string>))]
+    private partial class HistoryJson : JsonSerializerContext
+    {
+    }
+
     private const int MaxHistoryEntries = 2000;
 
     private readonly string path;
@@ -46,7 +54,7 @@ internal sealed class StatementHistory
         }
     }
 
-    private static async Task<StatementHistory> LoadAsync(string historyPath)
+    internal static async Task<StatementHistory> LoadAsync(string historyPath)
     {
         List<string>? history = [];
 
@@ -55,7 +63,7 @@ internal sealed class StatementHistory
             try
             {
                 string historyText = await File.ReadAllTextAsync(historyPath);
-                history = JsonSerializer.Deserialize<List<string>>(historyText);
+                history = JsonSerializer.Deserialize(historyText, HistoryJson.Default.ListString);
             }
             catch
             {
@@ -102,7 +110,7 @@ internal sealed class StatementHistory
         // target path. The temp file is created with owner-only permissions before any content is
         // written, so the history — which holds the user's SQL — is never briefly world-readable.
         string tempPath = path + ".tmp";
-        string json = JsonSerializer.Serialize(saved);
+        string json = JsonSerializer.Serialize(saved, HistoryJson.Default.ListString);
 
         await using (FileStream stream = new(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
         {
