@@ -11,3 +11,4 @@ Radline/Radline.Tests/obj
 CamusDb.SqlSh/nupkg/
 CamusDb.SqlSh/.idea/
 .DS_Store
+out/

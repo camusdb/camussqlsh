@@ -14,3 +14,24 @@ dotnet run --project CamusDb.SqlSh/CamusDb.SqlSh.csproj -- northwind
 dotnet pack CamusDb.SqlSh/CamusDb.SqlSh.csproj -c Release
 dotnet tool update --global CamusDB.SqlSh --add-source ./CamusDb.SqlSh/nupkg
 ```
+
+## Native AOT
+
+The shell must stay compatible with Native AOT. The trim and AOT analyzers run in each build. A
+warning such as IL2026 or IL3050 in the shell's own code means that the AOT binary can fail at run
+time.
+
+The unit tests run under JIT, so they do not find these failures. To check an AOT binary, publish it
+and run the smoke test. The smoke test needs the CamusDB server tool. It starts the server on free
+ports, with its data in a temporary folder, and deletes the folder when each check passes.
+
+```shell
+dotnet publish CamusDb.SqlSh/CamusDb.SqlSh.csproj -c Release -r osx-arm64 -p:PublishAot=true -p:PackAsTool=false -o out/osx-arm64
+dotnet tool install CamusDB.Server --tool-path out/camusdb-server
+python3 scripts/aot_smoke.py --cli out/osx-arm64/CamusDb.SqlSh --server out/camusdb-server/camusdb
+```
+
+The workflow `.github/workflows/native-aot.yml` does these steps for six platforms on each push to
+`main` and on each pull request: linux-x64, linux-arm64, osx-arm64, osx-x64, win-x64 and win-arm64.
+Native AOT does not compile for another operating system, so each platform builds on its own runner.
+The workflow keeps each binary as an artifact for 14 days.
