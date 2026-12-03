@@ -2,7 +2,8 @@ name: Native AOT
 
 # Publishes camus-cli as a Native AOT binary for each platform, and runs scripts/aot_smoke.py with the
 # binary against a temporary CamusDB server. The unit tests run under JIT, so they do not find the
-# failures that only a trimmed AOT binary has.
+# failures that only a trimmed AOT binary has. The release workflow (release.yml) also calls this
+# workflow, so a release gets only binaries that passed the smoke test.
 
 on:
   push:
@@ -11,12 +12,21 @@ on:
   pull_request:
     paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: The tag or commit to build. Empty means the commit of the event.
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
 
+# In a call from release.yml, github.workflow is "Release" and inputs.ref is the tag, so a release build
+# and a push to main do not cancel each other.
 concurrency:
-  group: native-aot-${{ github.ref }}
+  group: native-aot-${{ github.workflow }}-${{ inputs.ref || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -49,6 +59,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-dotnet@v6
         with:

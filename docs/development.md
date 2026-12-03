@@ -49,3 +49,34 @@ need no server.
 
 Spectre.Console turns its prompts off when it sees a CI variable such as `GITHUB_ACTIONS`, also in a
 real terminal. The pty checks remove these variables from the shell's environment.
+
+## Release
+
+1. Change `<Version>` in `CamusDb.SqlSh/CamusDb.SqlSh.csproj`.
+2. Commit the change on `main`.
+3. Tag the commit with the version and a `v` before it: `git tag -a v0.19.2 -m "camus-cli 0.19.2"`.
+4. Push the commit and the tag.
+
+The workflow `.github/workflows/release.yml` starts when the tag arrives on GitHub. It does these
+steps:
+
+1. It checks that the tag and `<Version>` have the same version.
+2. It calls the Native AOT workflow for the tag, so each binary passes the smoke test before the
+   release gets it.
+3. It packs each binary with `LICENSE` and `README.md` into an archive (`scripts/package_release.py`).
+   It also writes `SHA256SUMS` and the release notes.
+4. It runs `camus-cli -v` from the Linux x64 archive.
+5. It publishes the GitHub release.
+
+A tag with a suffix, such as `v0.20.0-beta.1`, makes a prerelease. To make the release for a tag
+that is already on GitHub, start the workflow by hand:
+
+```shell
+gh workflow run release.yml -f tag=v0.19.2
+```
+
+If the release is already there, the workflow replaces only its files. The workflow does not publish
+the NuGet tool package.
+
+The macOS binaries have only the signature that the linker adds (an ad-hoc signature), not an Apple
+Developer ID signature. The release notes tell users how to install them.

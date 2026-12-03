@@ -12,11 +12,22 @@ For the SQL, data types, error codes and server configuration, see the
 
 <img width="809" height="503" alt="cli" src="https://github.com/user-attachments/assets/f50a6b6b-af7f-4212-9246-1bf5cf696f97" />
 
-## Quick start
+## Install
+
+Download the archive for your platform from the
+[latest release](https://github.com/camusdb/camussqlsh/releases/latest): Linux, macOS or Windows, on
+x64 or ARM64. Each archive has one native binary, `camus-cli`, that does not need .NET. Put it in a
+folder on your `PATH`. The release notes give the commands.
+
+With .NET 10, you can also install the shell as a .NET tool:
 
 ```shell
 dotnet tool install --global CamusDB.SqlSh     # or: dotnet tool update --global CamusDB.SqlSh
+```
 
+## Quick start
+
+```shell
 camus-cli northwind                            # local server, gRPC then REST
 camus-cli northwind -u app                     # with authentication
 camus-cli -c "Endpoint=https://db.example.com:5095;Database=northwind"
@@ -38,7 +49,7 @@ camus-cli northwind --tui
 | [Backups](https://github.com/camusdb/camussqlsh/blob/main/docs/backups.md) | The `backup` commands. |
 | [Workloads](https://github.com/camusdb/camussqlsh/blob/main/docs/workloads.md) | `camus-cli workload`. |
 | [Troubleshooting](https://github.com/camusdb/camussqlsh/blob/main/docs/troubleshooting.md) | Common problems and terminal detection. |
-| [Development](https://github.com/camusdb/camussqlsh/blob/main/docs/development.md) | Build, test and pack. |
+| [Development](https://github.com/camusdb/camussqlsh/blob/main/docs/development.md) | Build, test, pack and release. |
 
 ## License
 

@@ -1,0 +1,137 @@
+name: Release
+
+# Makes a GitHub release with the Native AOT binary of camus-cli for each platform. It runs when a v*
+# tag is pushed. To make the release for a tag that is already on GitHub, start this workflow by hand
+# with the tag: gh workflow run release.yml -f tag=v0.19.2
+#
+# The tag must be the version in CamusDb.SqlSh.csproj with a v before it. The binaries come from the
+# Native AOT workflow, so each one passed the smoke test before the release gets it. This workflow does
+# not publish the NuGet tool package.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to release, for example v0.19.2
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+    steps:
+      - name: Read the tag
+        id: tag
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+            echo "::error::The tag '$TAG' is not a version tag such as v0.19.2."
+            exit 1
+          fi
+          version="${BASH_REMATCH[1]}"
+          # A version with a suffix, such as 0.20.0-beta.1, makes a prerelease.
+          prerelease=false
+          if [[ "$version" == *-* ]]; then
+            prerelease=true
+          fi
+          {
+            echo "tag=$TAG"
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
+
+      - name: Compare the tag with the project version
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          project=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' CamusDb.SqlSh/CamusDb.SqlSh.csproj | tr -d '\r' | head -n 1)
+          if [ "$project" != "$VERSION" ]; then
+            echo "::error::The tag is for version $VERSION, but CamusDb.SqlSh.csproj has version '$project'."
+            exit 1
+          fi
+          echo "The tag and CamusDb.SqlSh.csproj have version $VERSION."
+
+  build:
+    name: Build
+    needs: check
+    uses: ./.github/workflows/native-aot.yml
+    with:
+      ref: refs/tags/${{ needs.check.outputs.tag }}
+
+  release:
+    name: Publish the release
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+      VERSION: ${{ needs.check.outputs.version }}
+      PRERELEASE: ${{ needs.check.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ needs.check.outputs.tag }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: camus-cli-*
+          path: ${{ runner.temp }}/binaries
+
+      - name: Pack the binaries
+        run: >
+          python3 scripts/package_release.py
+          --version "$VERSION" --tag "$TAG" --repo "$GITHUB_REPOSITORY"
+          --binaries "$RUNNER_TEMP/binaries" --out "$RUNNER_TEMP/dist"
+          --notes "$RUNNER_TEMP/release-notes.md"
+
+      - name: Check the Linux x64 archive
+        run: |
+          cd "$RUNNER_TEMP/dist"
+          sha256sum -c SHA256SUMS
+          tar -xzf "camus-cli-$VERSION-linux-x64.tar.gz" -C "$RUNNER_TEMP"
+          output=$("$RUNNER_TEMP/camus-cli-$VERSION-linux-x64/camus-cli" -v)
+          echo "$output"
+          if ! grep -qF "CamusDB SQL Shell $VERSION" <<< "$output"; then
+            echo "::error::camus-cli -v does not print version $VERSION."
+            exit 1
+          fi
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=("$RUNNER_TEMP"/dist/*)
+          # When the release is already there (a second run of this workflow), only replace its files.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            flags=()
+            if [ "$PRERELEASE" = "true" ]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "camus-cli $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" --generate-notes \
+              "${flags[@]}"
+          fi
