@@ -17,9 +17,10 @@ dotnet tool update --global CamusDB.SqlSh --add-source ./CamusDb.SqlSh/nupkg
 
 ## Native AOT
 
-The shell must stay compatible with Native AOT. The trim and AOT analyzers run in each build. A
-warning such as IL2026 or IL3050 in the shell's own code means that the AOT binary can fail at run
-time.
+The shell must stay compatible with Native AOT. The trim and AOT analyzers run in each build. IL2026
+(a call that trimming can break) and IL3050 (a call that needs code made at run time) are build
+errors. Another trim warning, such as IL2072, in the shell's own code also means that the AOT binary
+can fail at run time.
 
 The unit tests run under JIT, so they do not find these failures. To check an AOT binary, publish it
 and run the smoke test. The smoke test needs the CamusDB server tool. It starts the server on free

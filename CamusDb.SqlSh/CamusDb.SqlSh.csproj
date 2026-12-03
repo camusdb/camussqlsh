@@ -17,6 +17,9 @@
     <!-- Turns on the trim, AOT and single-file analyzers for the shell's own code. A new reflection
          use then shows as a warning at build time, not as a failure of a Native AOT build at run time. -->
     <IsAotCompatible>true</IsAotCompatible>
+    <!-- IL2026 (a call that trimming can break) and IL3050 (a call that needs code made at run time)
+         are errors, so such a call cannot get into main. -->
+    <WarningsAsErrors>$(WarningsAsErrors);IL2026;IL3050</WarningsAsErrors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageDescription>camus-cli is a command-line interface for interacting with CamusDB</PackageDescription>
     <PackageProjectUrl>https://github.com/camusdb/camussqlsh</PackageProjectUrl>
