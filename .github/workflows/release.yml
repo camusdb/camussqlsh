@@ -90,9 +90,14 @@ jobs:
       VERSION: ${{ needs.check.outputs.version }}
       PRERELEASE: ${{ needs.check.outputs.prerelease }}
     steps:
+      # The scripts come from the commit of this run. On a manual start for an older tag, the tag can
+      # be older than the scripts. LICENSE and README.md for the archives come from the tag.
+      - uses: actions/checkout@v7
+
       - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ needs.check.outputs.tag }}
+          path: tag-source
 
       - uses: actions/download-artifact@v8
         with:
@@ -103,7 +108,7 @@ jobs:
         run: >
           python3 scripts/package_release.py
           --version "$VERSION" --tag "$TAG" --repo "$GITHUB_REPOSITORY"
-          --binaries "$RUNNER_TEMP/binaries" --out "$RUNNER_TEMP/dist"
+          --source tag-source --binaries "$RUNNER_TEMP/binaries" --out "$RUNNER_TEMP/dist"
           --notes "$RUNNER_TEMP/release-notes.md"
 
       - name: Check the Linux x64 archive

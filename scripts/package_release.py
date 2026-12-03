@@ -14,6 +14,9 @@ The script also writes the release notes into --notes.
     python3 scripts/package_release.py --version 0.19.2 --tag v0.19.2 --repo camusdb/camussqlsh \\
         --binaries artifacts --out dist --notes release-notes.md
 
+--source is the checkout of the tag, for LICENSE and README.md. Without it, the files come from the
+repository of this script.
+
 --binaries is the folder that actions/download-artifact fills: one folder for each artifact, with the
 name camus-cli-<rid>, that holds the binary as dotnet publish names it (CamusDb.SqlSh or
 CamusDb.SqlSh.exe).
@@ -40,7 +43,7 @@ PLATFORMS = [
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Files from the repository that go into each archive, next to the binary.
+# Files from the checkout of the tag that go into each archive, next to the binary.
 EXTRA_FILES = ["LICENSE", "README.md"]
 
 # GitHub shows each line break of a release body, so each paragraph and each list item is one line.
@@ -86,12 +89,12 @@ def find_binary(binaries, rid):
     return path
 
 
-def archive_members(binary, rid):
+def archive_members(binary, rid, source):
     """Returns (name in the archive folder, bytes, Unix mode) for each file of the archive."""
     exe = ".exe" if is_windows(rid) else ""
     members = [(f"camus-cli{exe}", binary.read_bytes(), 0o755)]
     for name in EXTRA_FILES:
-        members.append((name, (ROOT / name).read_bytes(), 0o644))
+        members.append((name, (source / name).read_bytes(), 0o644))
     return members
 
 
@@ -134,6 +137,8 @@ def main():
     parser.add_argument("--version", required=True, help="the version without the v, for example 0.19.2")
     parser.add_argument("--tag", required=True, help="the tag of the release, for example v0.19.2")
     parser.add_argument("--repo", required=True, help="owner/name of the GitHub repository")
+    parser.add_argument("--source", type=Path, default=ROOT,
+                        help="the checkout of the tag, for LICENSE and README.md")
     parser.add_argument("--binaries", required=True, type=Path, help="the folder with the artifacts")
     parser.add_argument("--out", required=True, type=Path, help="the folder for the release files")
     parser.add_argument("--notes", required=True, type=Path, help="the file for the release notes")
@@ -148,7 +153,7 @@ def main():
         binary = find_binary(args.binaries, rid)
         name = archive_name(args.version, rid)
         folder = f"camus-cli-{args.version}-{rid}"
-        members = archive_members(binary, rid)
+        members = archive_members(binary, rid, args.source)
         if is_windows(rid):
             write_zip(args.out / name, folder, members, mtime)
         else:

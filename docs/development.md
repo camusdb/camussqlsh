@@ -75,7 +75,9 @@ that is already on GitHub, start the workflow by hand:
 gh workflow run release.yml -f tag=v0.19.2
 ```
 
-If the release is already there, the workflow replaces only its files. The workflow does not publish
+On a manual start, the scripts come from the branch that starts the workflow. The binaries,
+`LICENSE` and `README.md` come from the tag. If the release is already there, the workflow replaces
+only its files. The workflow does not publish
 the NuGet tool package.
 
 The macOS binaries have only the signature that the linker adds (an ad-hoc signature), not an Apple
