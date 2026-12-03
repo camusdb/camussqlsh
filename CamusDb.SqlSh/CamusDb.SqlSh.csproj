@@ -14,6 +14,9 @@
     <Authors>CamusDB</Authors>
     <Company>CamusDB</Company>    
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Turns on the trim, AOT and single-file analyzers for the shell's own code. A new reflection
+         use then shows as a warning at build time, not as a failure of a Native AOT build at run time. -->
+    <IsAotCompatible>true</IsAotCompatible>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageDescription>camus-cli is a command-line interface for interacting with CamusDB</PackageDescription>
     <PackageProjectUrl>https://github.com/camusdb/camussqlsh</PackageProjectUrl>
