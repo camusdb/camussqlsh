@@ -97,6 +97,16 @@ if (!string.IsNullOrEmpty(opts.Password))
 bool readScriptFromStdin = opts.File == "-";
 bool nonInteractive = !string.IsNullOrWhiteSpace(opts.Execute) || !string.IsNullOrWhiteSpace(opts.File);
 
+// Input from a pipe or a file is a script, as in mysql and psql. The prompt reads keys, and redirected
+// input has no keys: the prompt failed on each read, printed the error and tried again, without end.
+// --tui keeps its own message that it needs a terminal.
+if (!nonInteractive && !tuiMode && Console.IsInputRedirected)
+{
+    opts.File = "-";
+    readScriptFromStdin = true;
+    nonInteractive = true;
+}
+
 if (!StructuredResultWriter.TryParse(opts.Format, out OutputFormat outputFormat))
 {
     Console.Error.WriteLine($"Unknown --format '{opts.Format}'. Use table, json or yaml.");

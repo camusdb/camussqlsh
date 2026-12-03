@@ -16,11 +16,16 @@ exit with status `1`. For machine-readable rows, see [JSON and YAML](output.md#j
 ```shell
 camus-cli northwind -f schema.sql
 cat schema.sql | camus-cli northwind -f -
+camus-cli northwind < schema.sql                             # the same as -f -
 camus-cli demo -f seed.sql -e "select count(*) from users"   # the file runs first
 ```
 
 `-f` reads the file as `source` does. At the first failed statement, it prints the error, the
 statement and its line, and exits with status `1`.
+
+When standard input is a pipe or a file, and there is no `-e` or `-f`, the shell reads standard
+input as `-f -` does. It does not show the prompt. A line with `exit`, `quit` or `\q` ends the
+script, as the end of the file does.
 
 ## Script files
 

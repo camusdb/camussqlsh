@@ -22,7 +22,8 @@ internal static class HelpText
         AnsiConsole.MarkupLine("                                falling back to REST on http://localhost:5095)");
         AnsiConsole.MarkupLine("  -e, --execute                 Execute a SQL statement (or ;-separated statements) and exit");
         AnsiConsole.MarkupLine("  -f, --file                    Execute the statements in a .sql file and exit; stops at the");
-        AnsiConsole.MarkupLine("                                first error. Use [cyan]-f -[/] to read the script from standard input");
+        AnsiConsole.MarkupLine("                                first error. Use [cyan]-f -[/] to read the script from standard input;");
+        AnsiConsole.MarkupLine("                                input from a pipe or a file does the same without [cyan]-f[/]");
         AnsiConsole.MarkupLine("  --format                      How [cyan]-e[/] and [cyan]-f[/] print rows: table (default), json or yaml.");
         AnsiConsole.MarkupLine("                                With json or yaml, stdout carries only the rows; status");
         AnsiConsole.MarkupLine("                                lines and errors go to stderr");

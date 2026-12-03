@@ -327,7 +327,10 @@ public sealed partial class SqlScanner
             return first == '\\' ? name != "G" : SlashCommandName().IsMatch(name);
         }
 
-        return StartsWord(text, start, "use") || StartsWord(text, start, "backup");
+        // No SQL statement starts with `exit` or `quit`. Without this rule, an `exit` with no ';' took the
+        // next statement into it, and a script did not stop there.
+        return StartsWord(text, start, "use") || StartsWord(text, start, "backup")
+               || StartsWord(text, start, "exit") || StartsWord(text, start, "quit");
     }
 
     // The names that the shell knows after a '/' (see SqlVocabulary.SlashCommands), other than export.

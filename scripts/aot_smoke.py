@@ -128,6 +128,32 @@ class Smoke:
             options["input"] = stdin_text
         return subprocess.run([self.cli, *args], **options)
 
+    def run_piped(self, *args, stdin_text, limit=1_000_000):
+        """Runs the shell with input from a pipe, and its output in files, not in memory. A shell that
+        loops on its input fills its output fast, so the run stops when the output passes `limit` bytes.
+        Returns None when the run stops that way or does not end in RUN_TIMEOUT."""
+        out_path = os.path.join(self.work, "piped.out")
+        err_path = os.path.join(self.work, "piped.err")
+        with open(out_path, "wb") as out, open(err_path, "wb") as err:
+            proc = subprocess.Popen([self.cli, *args], stdin=subprocess.PIPE, stdout=out, stderr=err, env=self.env)
+            try:
+                proc.stdin.write(stdin_text.encode("utf-8"))
+                proc.stdin.close()
+            except OSError:  # the shell ended before it read the input
+                pass
+            end = time.monotonic() + RUN_TIMEOUT
+            while proc.poll() is None:
+                if time.monotonic() > end or os.path.getsize(out_path) + os.path.getsize(err_path) > limit:
+                    proc.kill()
+                    proc.wait()
+                    return None
+                time.sleep(0.1)
+        with open(out_path, encoding="utf-8", errors="replace") as f:
+            stdout = f.read()
+        with open(err_path, encoding="utf-8", errors="replace") as f:
+            stderr = f.read()
+        return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
+
     def check(self, name, ok, detail=""):
         print(("PASS  " if ok else "FAIL  ") + name, flush=True)
         if not ok:
@@ -138,13 +164,20 @@ class Smoke:
     def skip(self, name, reason):
         print(f"SKIP  {name} ({reason})", flush=True)
 
-    def expect(self, name, args, predicate, stdin_text=None):
-        """Runs the shell and checks the result. No run may print an unhandled exception."""
-        try:
-            r = self.run(*args, stdin_text=stdin_text)
-        except subprocess.TimeoutExpired:
-            self.check(name, False, f"The shell did not end in {RUN_TIMEOUT} s: {args}")
-            return None
+    def expect(self, name, args, predicate, stdin_text=None, piped=False):
+        """Runs the shell and checks the result. No run may print an unhandled exception. With piped,
+        the run uses run_piped."""
+        if piped:
+            r = self.run_piped(*args, stdin_text=stdin_text)
+            if r is None:
+                self.check(name, False, f"The shell did not end in {RUN_TIMEOUT} s, or its output passed 1 MB: {args}")
+                return None
+        else:
+            try:
+                r = self.run(*args, stdin_text=stdin_text)
+            except subprocess.TimeoutExpired:
+                self.check(name, False, f"The shell did not end in {RUN_TIMEOUT} s: {args}")
+                return None
         output = r.stdout + r.stderr
         try:
             ok = "Unhandled exception" not in output and predicate(r)
@@ -209,6 +242,13 @@ class Smoke:
                     ["-c", grpc, "--no-history", "--format", "json", "-f", "-"],
                     lambda r: r.returncode == 0 and json.loads(r.stdout) == [{"n": 2}],
                     stdin_text="SELECT COUNT(*) AS n FROM t;\n")
+        # Without -e and -f, input from a pipe runs as -f - does. Before, the prompt failed on each read
+        # of the pipe and printed the error again and again, without end.
+        self.expect("piped input without -f runs as a script and stops at exit",
+                    ["-c", grpc, "--no-history", "--format", "json"],
+                    lambda r: r.returncode == 0 and json.loads(r.stdout) == [{"n": 2}],
+                    stdin_text="SELECT COUNT(*) AS n FROM t;\nexit\nSELECT 1 AS after_exit;\n",
+                    piped=True)
 
         csv_path = os.path.join(self.work, "t.csv")
 

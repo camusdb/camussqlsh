@@ -10,7 +10,7 @@ camus-cli workload <init|run> <bank|northwind|factory|tpcc|tpcb> [options]
 | `[database]` | The current database at start. Without it, the session has no current database. With `-c`, see [Connecting](connecting.md#connection-string). |
 | `-c`, `--connection-source` | A full connection string. It must have `Endpoint`. See [Connecting](connecting.md). |
 | `-e`, `--execute` | Run the given SQL and exit. See [Scripting](scripting.md). |
-| `-f`, `--file` | Run a `.sql` file and exit. `-f -` reads standard input. See [Scripting](scripting.md#running-a-sql-file). |
+| `-f`, `--file` | Run a `.sql` file and exit. `-f -` reads standard input. Without `-e` and `-f`, input from a pipe or a file runs as with `-f -`. See [Scripting](scripting.md#running-a-sql-file). |
 | `--format` | How `-e` and `-f` show rows: `table` (default), `json` or `yaml`. See [Output](output.md#json-and-yaml). |
 | `-u`, `--user` | The user to authenticate as. See [Authentication](connecting.md#authentication). |
 | `-p`, `--password` | The password of that user. `-p` with no value prompts. |

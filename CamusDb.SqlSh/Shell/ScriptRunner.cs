@@ -39,6 +39,11 @@ internal static class ScriptRunner
                     // leaving the rest unrun instead of pressing on against a half-applied schema.
                     await foreach (SqlStatement statement in SqlScript.ReadStatements(scriptReader))
                     {
+                        // `exit` ends the script, as the end of the file does. Input piped into the shell
+                        // often holds what a user types at the prompt, and so it ends with `exit`.
+                        if (ShellCommandParser.IsExitCommand(statement.Sql.Trim()))
+                            break;
+
                         failedSql = statement.Sql;
                         failedAt = $"{origin}:{statement.Line}";
                         await session.ExecuteStatement(statement.Sql, statement.Vertical);

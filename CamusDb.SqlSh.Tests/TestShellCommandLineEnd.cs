@@ -38,6 +38,8 @@ public sealed class TestShellCommandLineEnd
         "USE `order details`",
         "backup list",
         "backup",
+        "exit",
+        "QUIT",
     ];
 
     [TestCaseSource(nameof(LineCommands))]
@@ -214,6 +216,29 @@ public sealed class TestShellCommandLineEnd
         ShellUsageException? ex = Assert.ThrowsAsync<ShellUsageException>(() => session.ExecuteStatement("\\plan tables", vertical: false));
 
         Assert.That(ex!.Message, Is.EqualTo("Usage: \\plan [flow|table]"));
+    }
+
+    // `exit` ends a script, as the end of the file does, with exit status 0. Input piped into the
+    // shell runs as a script and often ends with `exit`. Before, `exit` went to the server as SQL and
+    // failed, and an `exit` with no ';' took the next statement into it.
+    [TestCase("exit")]
+    [TestCase("exit;")]
+    [TestCase("QUIT")]
+    [TestCase("quit;")]
+    [TestCase("\\q")]
+    [TestCase("/exit")]
+    [TestCase("/quit;")]
+    public async Task TestExitEndsScript(string command)
+    {
+        await using FakeRestNode node = new();
+
+        int exitCode = await RunScriptAsync(node,
+            "INSERT INTO src (id, v) VALUES (300, 'zz');\n" +
+            $"{command}\n" +
+            "INSERT INTO src (id, v) VALUES (301, 'zz');\n");
+
+        Assert.That(exitCode, Is.Zero);
+        Assert.That(node.Statements("/execute-sql-non-query"), Is.EqualTo(new[] { "INSERT INTO src (id, v) VALUES (300, 'zz')" }));
     }
 
     // Runs `script` the way -f runs a file, against `node`. Returns the exit status.
