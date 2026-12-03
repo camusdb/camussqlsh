@@ -4,6 +4,9 @@
 # Build
 dotnet build CamusDb.SqlSh/CamusDb.SqlSh.csproj
 
+# Test the shell
+dotnet test CamusDb.SqlSh.Tests/CamusDb.SqlSh.Tests.csproj
+
 # Test the line editor
 dotnet test Radline/RadLine.Tests/RadLine.Tests.csproj
 
@@ -14,6 +17,9 @@ dotnet run --project CamusDb.SqlSh/CamusDb.SqlSh.csproj -- northwind
 dotnet pack CamusDb.SqlSh/CamusDb.SqlSh.csproj -c Release
 dotnet tool update --global CamusDB.SqlSh --add-source ./CamusDb.SqlSh/nupkg
 ```
+
+The workflow `.github/workflows/tests.yml` runs both test projects on each push to `main` and on
+each pull request.
 
 ## Native AOT
 
