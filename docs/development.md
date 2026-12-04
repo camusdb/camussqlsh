@@ -43,6 +43,15 @@ The workflow `.github/workflows/native-aot.yml` does these steps for six platfor
 Native AOT does not compile for another operating system, so each platform builds on its own runner.
 The workflow keeps each binary as an artifact for 14 days.
 
+A release commit changes only `<Version>` in `CamusDb.SqlSh/CamusDb.SqlSh.csproj`, and the release
+workflow builds and checks its tag. Thus a push to `main` skips the builds when only `<Version>`
+changed since the last passed build of `main`. Changes to Markdown files and to `docs/` do not count.
+The release commit then gets one build, not two. A failed or cancelled build is never the base of
+this comparison, so its code always gets a build.
+
+A new push to `main` does not cancel a running build of `main`. It waits until that build ends. A new
+commit on a pull request cancels the older build of that pull request.
+
 CamusDB.Server 0.19.0 has no RocksDB library for Windows ARM64, so the server does not start there.
 The win-arm64 job runs the smoke test without `--server`. The test then runs only the checks that
 need no server.

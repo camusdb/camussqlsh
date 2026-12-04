@@ -87,6 +87,11 @@ jobs:
     name: Build
     needs: check
     uses: ./.github/workflows/native-aot.yml
+    # The changes job of native-aot.yml asks for actions: read, and a called workflow cannot ask for more
+    # than its caller gives. That job does not run in this call.
+    permissions:
+      contents: read
+      actions: read
     with:
       ref: refs/tags/${{ needs.check.outputs.tag }}
 
