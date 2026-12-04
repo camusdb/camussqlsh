@@ -63,13 +63,19 @@ steps:
 1. It checks that the tag and `<Version>` have the same version.
 2. It calls the Native AOT workflow for the tag, so each binary passes the smoke test before the
    release gets it.
-3. It packs each binary with `LICENSE` and `README.md` into an archive (`scripts/package_release.py`).
+3. At the same time, it runs the unit tests for the tag and packs the .NET tool. It installs the tool
+   from the package and runs `camus-cli -v`.
+4. It packs each binary with `LICENSE` and `README.md` into an archive (`scripts/package_release.py`).
    It also writes `SHA256SUMS` and the release notes.
-4. It runs `camus-cli -v` from the Linux x64 archive.
-5. It publishes the GitHub release.
+5. It runs `camus-cli -v` from the Linux x64 archive.
+6. It publishes the GitHub release.
+7. It publishes the .NET tool package `CamusDB.SqlSh` on nuget.org.
 
-A tag with a suffix, such as `v0.20.0-beta.1`, makes a prerelease. To make the release for a tag
-that is already on GitHub, start the workflow by hand:
+A version on nuget.org cannot be deleted. It can only be unlisted. Thus the push to nuget.org is the
+last step, and it starts only when all the other steps pass.
+
+A tag with a suffix, such as `v0.20.0-beta.1`, makes a prerelease on GitHub and on nuget.org.
+To make the release for a tag that is already on GitHub, start the workflow by hand:
 
 ```shell
 gh workflow run release.yml -f tag=v0.19.2
@@ -77,8 +83,34 @@ gh workflow run release.yml -f tag=v0.19.2
 
 On a manual start, the scripts come from the branch that starts the workflow. The binaries,
 `LICENSE` and `README.md` come from the tag. If the release is already there, the workflow replaces
-only its files. The workflow does not publish
-the NuGet tool package.
+only its files. If the version is already on nuget.org, the push skips the package
+(`--skip-duplicate`).
 
 The macOS binaries have only the signature that the linker adds (an ad-hoc signature), not an Apple
 Developer ID signature. The release notes tell users how to install them.
+
+### NuGet trusted publishing
+
+The `nuget` job uses trusted publishing. GitHub gives the job an OIDC token: a signed token that
+tells nuget.org which repository and which workflow run the job. nuget.org exchanges the token for
+an API key that is valid for one hour. The repository keeps no API key.
+
+Do these steps one time:
+
+1. Sign in to nuget.org with the account that owns `CamusDB.SqlSh`.
+2. Click your user name, then click **Trusted Publishing**.
+3. Add a policy with these values:
+   - Repository Owner: `camusdb`
+   - Repository: `camussqlsh`
+   - Workflow File: `release.yml`
+   - Environment: empty
+   - Glob Patterns and Packages: `CamusDB.SqlSh`, so the policy applies to this package only
+4. Add the repository secret `NUGET_USER` with the nuget.org user name of the policy. Use the
+   profile name, not the email address. This step needs the admin role on the repository:
+
+   ```shell
+   gh secret set NUGET_USER --repo camusdb/camussqlsh
+   ```
+
+If the secret is not there, the `nuget` job stops with an error before the push. If you rename
+`release.yml`, change the Workflow File of the policy too.

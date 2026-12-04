@@ -1,12 +1,20 @@
 name: Release
 
-# Makes a GitHub release with the Native AOT binary of camus-cli for each platform. It runs when a v*
-# tag is pushed. To make the release for a tag that is already on GitHub, start this workflow by hand
-# with the tag: gh workflow run release.yml -f tag=v0.19.2
+# Makes a GitHub release with the Native AOT binary of camus-cli for each platform, and publishes the
+# .NET tool package CamusDB.SqlSh on nuget.org. It runs when a v* tag is pushed. To make the release
+# for a tag that is already on GitHub, start this workflow by hand with the tag:
+# gh workflow run release.yml -f tag=v0.19.2
 #
 # The tag must be the version in CamusDb.SqlSh.csproj with a v before it. The binaries come from the
-# Native AOT workflow, so each one passed the smoke test before the release gets it. This workflow does
-# not publish the NuGet tool package.
+# Native AOT workflow, so each one passed the smoke test before the release gets it. A version on
+# nuget.org cannot be deleted, so the package goes to nuget.org last: after the unit tests, the smoke
+# test and the GitHub release pass.
+#
+# The nuget job uses trusted publishing: nuget.org exchanges the GitHub OIDC token of the job for an
+# API key that is valid for one hour, so the repository keeps no API key. This needs a trusted
+# publishing policy on nuget.org (repository owner camusdb, repository camussqlsh, workflow file
+# release.yml) and the repository secret NUGET_USER, the nuget.org user name of the policy. See
+# docs/development.md.
 
 on:
   push:
@@ -24,6 +32,10 @@ permissions:
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
   check:
@@ -140,3 +152,105 @@ jobs:
               --title "camus-cli $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" --generate-notes \
               "${flags[@]}"
           fi
+
+  # Tests and packs the .NET tool for the tag. This job has no secret and no OIDC token: only the nuget
+  # job can get an API key.
+  pack:
+    name: Pack the .NET tool
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ needs.check.outputs.tag }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test the shell
+        run: dotnet test CamusDb.SqlSh.Tests/CamusDb.SqlSh.Tests.csproj -c Release
+
+      - name: Test the line editor
+        run: dotnet test Radline/RadLine.Tests/RadLine.Tests.csproj -c Release
+
+      - name: Pack
+        run: >
+          dotnet pack CamusDb.SqlSh/CamusDb.SqlSh.csproj
+          -c Release -p:ContinuousIntegrationBuild=true
+          -o "$RUNNER_TEMP/nupkg"
+
+      # --source replaces nuget.org, so the tool comes from the package of this run.
+      - name: Check the package
+        run: |
+          package="$RUNNER_TEMP/nupkg/CamusDB.SqlSh.$VERSION.nupkg"
+          if [ ! -f "$package" ]; then
+            echo "::error::dotnet pack did not make CamusDB.SqlSh.$VERSION.nupkg."
+            ls -l "$RUNNER_TEMP/nupkg"
+            exit 1
+          fi
+          dotnet tool install CamusDB.SqlSh --version "$VERSION" \
+            --source "$RUNNER_TEMP/nupkg" --tool-path "$RUNNER_TEMP/tool"
+          output=$("$RUNNER_TEMP/tool/camus-cli" -v)
+          echo "$output"
+          if ! grep -qF "CamusDB SQL Shell $VERSION" <<< "$output"; then
+            echo "::error::camus-cli -v from the package does not print version $VERSION."
+            exit 1
+          fi
+
+      # The name must not start with camus-cli-: the release job downloads the artifacts camus-cli-*.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nuget-package
+          path: ${{ runner.temp }}/nupkg/CamusDB.SqlSh.${{ needs.check.outputs.version }}.nupkg
+          if-no-files-found: error
+          retention-days: 14
+
+  nuget:
+    name: Publish the .NET tool
+    needs: [check, pack, release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: nuget-package
+          path: ${{ runner.temp }}/nupkg
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Check the NuGet user
+        env:
+          NUGET_USER: ${{ secrets.NUGET_USER }}
+        run: |
+          if [ -z "$NUGET_USER" ]; then
+            echo "::error::The repository secret NUGET_USER is not set. Set it to the nuget.org user name that owns the trusted publishing policy."
+            exit 1
+          fi
+
+      # The API key is valid for one hour, so the job gets it just before the push.
+      - name: Log in to nuget.org
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      # With --skip-duplicate, the push passes when the version is already on nuget.org: a second run,
+      # or a manual start for an older tag.
+      - name: Push the package
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: >
+          dotnet nuget push "$RUNNER_TEMP/nupkg/CamusDB.SqlSh.$VERSION.nupkg"
+          --api-key "$NUGET_API_KEY"
+          --source https://api.nuget.org/v3/index.json
+          --skip-duplicate
