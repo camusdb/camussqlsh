@@ -15,22 +15,6 @@ using static SqlKind;
 // the same highlighter, so the three are built and kept together.
 internal sealed class ShellEditor
 {
-    private static readonly string[] Regexes = [
-        @"(?<number>\b\d+(\.\d+)?\b)",
-        @"(?<singlequote>'(?:\\'|[^'])*')",
-        @"(?<escapedquote>`(?:\\`|[^`])*`)",
-        "(?<doublequote>\"(?:\\\\\"|[^\"])*\")"
-    ];
-
-    private static readonly string[] CommentRegexes = [
-        @"(?<linecomment>--.*$)",
-        @"(?<blockcomment>/\*[\s\S]*?(\*/|$))"
-    ];
-
-    // The color of a function name, kept beside the highlighter so the functions of the loaded C#
-    // extensions, which are known only after the connection opens, are colored like the built-ins.
-    private static readonly Style FunctionStyle = new(foreground: Color.Lime);
-
     private ShellEditor(LineEditor editor, PromptKeys keys, WordHighlighter highlighter, SqlCompletion completion)
     {
         Editor = editor;
@@ -51,34 +35,6 @@ internal sealed class ShellEditor
 
     internal static ShellEditor Create(StatementHistory? history)
     {
-        WordHighlighter worldHighlighter = new();
-
-        Style keywordStyle = new(foreground: Color.Blue);
-        Style commandStyle = new(foreground: Color.LightSkyBlue1);
-        Style constantsStyle = new(foreground: Color.LightPink3);
-        Style commentStyle = new(foreground: Color.Grey58);
-
-        foreach (string keyword in SqlVocabulary.Keywords)
-            worldHighlighter.AddWord(keyword, keywordStyle);
-
-        foreach (string func in SqlVocabulary.Functions)
-            worldHighlighter.AddWord(func, FunctionStyle);
-
-        foreach (string command in SqlVocabulary.Commands)
-            worldHighlighter.AddWord(command, commandStyle);
-
-        foreach (string command in SqlVocabulary.SlashCommands)
-            worldHighlighter.AddWord(command, commandStyle);
-
-        foreach (string constant in SqlVocabulary.Constants)
-            worldHighlighter.AddWord(constant, constantsStyle);
-
-        foreach (string commentRegex in CommentRegexes)
-            worldHighlighter.AddRegex(commentRegex, commentStyle);
-
-        foreach (string regex in Regexes)
-            worldHighlighter.AddRegex(regex, constantsStyle);
-
         SqlCompletion sqlCompletion = new([
             .. SqlVocabulary.Keywords,
             .. SqlVocabulary.Functions,
@@ -96,7 +52,7 @@ internal sealed class ShellEditor
 
             // The prompt reads each line with the lines above it, so a string, a comment or a $$
             // function body that spans lines keeps one color. The TUI uses the word highlighter.
-            Highlighter = new SqlHighlighter(worldHighlighter, constantsStyle, constantsStyle, commentStyle)
+            Highlighter = SqlColors.Lines
         };
 
         // Enter submits the statement. To insert a new line without submitting, RadLine binds
@@ -118,7 +74,7 @@ internal sealed class ShellEditor
                 editor.History.Add(item);
         }
 
-        return new ShellEditor(editor, keys, worldHighlighter, sqlCompletion);
+        return new ShellEditor(editor, keys, SqlColors.Words, sqlCompletion);
     }
 
     // Loads the names that only the server knows: the tables and the inline functions of the
@@ -142,7 +98,7 @@ internal sealed class ShellEditor
             await Completion.RefreshExtensionsAsync(settingsConnection);
 
             foreach (string function in Completion.ExtensionFunctions)
-                Highlighter.AddWord(function, FunctionStyle);
+                SqlColors.AddFunction(function);
         }
         catch (Exception)
         {
@@ -171,6 +127,6 @@ internal sealed class ShellEditor
     private void ColorInlineFunctions()
     {
         foreach (string function in Completion.InlineFunctions)
-            Highlighter.AddWord(function, FunctionStyle);
+            SqlColors.AddFunction(function);
     }
 }

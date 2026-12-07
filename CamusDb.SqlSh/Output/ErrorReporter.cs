@@ -195,7 +195,8 @@ internal static class ErrorReporter
         AnsiConsole.WriteLine();
 
         // Columns are 1-based.
-        WriteCaret(lines[line - 1], col - 1, note: null);
+        SqlText.Line(lines, line - 1, ("  ", null)).WriteLine();
+        WriteCaretLine(lines[line - 1], col - 1, note: null);
     }
 
     // The most findings of one inline function that get a caret. The message names all of them.
@@ -261,7 +262,7 @@ internal static class ErrorReporter
 
             // Two findings on one line share the source line, and each gets its own caret line.
             if (target != lastTarget)
-                AnsiConsole.WriteLine("  " + lines[target]);
+                SqlText.Line(lines, target, ("  ", null)).WriteLine();
 
             WriteCaretLine(lines[target], caret, finding.Groups["text"].Value);
             lastTarget = target;
@@ -321,14 +322,8 @@ internal static class ErrorReporter
         return null;
     }
 
-    // Writes a source line with a caret under the 0-based column `caret`, and a note after the caret.
-    private static void WriteCaret(string source, int caret, string? note)
-    {
-        AnsiConsole.WriteLine("  " + source);
-        WriteCaretLine(source, caret, note);
-    }
-
-    // Writes the caret line for a source line that is already written.
+    // Writes the caret line for a source line that is already written: a caret under the 0-based column
+    // `caret`, and a note after the caret.
     private static void WriteCaretLine(string source, int caret, string? note)
     {
         // Clamp into the line so a caret always renders.

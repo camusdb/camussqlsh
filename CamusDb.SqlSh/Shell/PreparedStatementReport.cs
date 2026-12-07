@@ -40,9 +40,11 @@ internal static class PreparedStatementReport
             // never repeats often enough to be registered — which is what this usually reports.
             bool prepared = builder.IsPrepared(statement);
 
-            AnsiConsole.MarkupLine(
-                prepared ? "  [green]prepared[/]     {0}" : "  [grey58]inline[/]       {0}",
-                Markup.Escape(Abbreviate(statement)));
+            (string Text, Style? Style) label = prepared
+                ? ("prepared     ", new Style(Color.Green))
+                : ("inline       ", new Style(Color.Grey58));
+
+            SqlText.Abbreviated(statement, ("  ", null), label).WriteLine();
         }
 
         if (!explicitSql)

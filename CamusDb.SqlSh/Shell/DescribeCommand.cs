@@ -167,9 +167,7 @@ internal static class DescribeCommand
                     continue;
 
                 AnsiConsole.MarkupLine("[bold]Source of \"{0}\":[/]", Markup.Escape(name));
-
-                foreach (string line in statement.Replace("\r\n", "\n").Split('\n'))
-                    AnsiConsole.MarkupLine("    {0}", Markup.Escape(line));
+                WriteStatement(statement);
             }
         }
 
@@ -344,7 +342,10 @@ internal static class DescribeCommand
         if (verbose)
         {
             WriteDetail("Description", definition.Comment);
-            WriteDetail("Options", definition.Options);
+
+            if (!string.IsNullOrEmpty(definition.Options))
+                new SqlText(definition.Options, ("Options:", new Style(decoration: Decoration.Bold)), (" ", null)).WriteLine();
+
             await WriteTriggerBodiesAsync(connection, relation.Name, triggers);
         }
     }
@@ -399,9 +400,7 @@ internal static class DescribeCommand
                 continue;
 
             AnsiConsole.MarkupLine("[bold]Trigger \"{0}\" definition:[/]", Markup.Escape(name));
-
-            foreach (string line in statement.Replace("\r\n", "\n").Split('\n'))
-                AnsiConsole.MarkupLine("    {0}", Markup.Escape(line));
+            WriteStatement(statement);
         }
     }
 
@@ -621,22 +620,21 @@ internal static class DescribeCommand
         foreach (IndexInfo index in indexes.OrderBy(i => i.Name == "~pk" ? 0 : 1))
         {
             StringBuilder line = new();
-            line.Append('"').Append(index.Name).Append('"');
 
             if (index.Name == "~pk")
-                line.Append(" PRIMARY KEY");
+                line.Append("PRIMARY KEY ");
             else if (index.Unique)
-                line.Append(" UNIQUE");
+                line.Append("UNIQUE ");
 
             if (index.Type.Length > 0 && !index.Type.Equals("ORDERED", StringComparison.OrdinalIgnoreCase))
-                line.Append(' ').Append(index.Type);
+                line.Append(index.Type).Append(' ');
 
-            line.Append(" (").Append(index.KeyList).Append(')');
+            line.Append('(').Append(index.KeyList).Append(')');
 
             if (index.Include.Length > 0)
                 line.Append(" INCLUDE (").Append(string.Join(", ", SplitList(index.Include))).Append(')');
 
-            AnsiConsole.MarkupLine("    {0}", Markup.Escape(line.ToString()));
+            WriteNamed(index.Name, line.ToString());
         }
     }
 
@@ -648,7 +646,19 @@ internal static class DescribeCommand
         AnsiConsole.MarkupLine("[bold]{0}[/]", Markup.Escape(title));
 
         foreach ((string name, string body) in items)
-            AnsiConsole.MarkupLine("    {0}", Markup.Escape($"\"{name}\" {body}"));
+            WriteNamed(name, body);
+    }
+
+    // Writes the name of an index, a constraint or a trigger, then its definition with the SQL colors.
+    private static void WriteNamed(string name, string definition)
+    {
+        new SqlText(definition, ($"    \"{name}\" ", null)).WriteLine();
+    }
+
+    // Writes a CREATE statement with each of its lines moved to the right.
+    private static void WriteStatement(string statement)
+    {
+        new SqlText(statement.Replace("\r\n", "\n").Replace("\n", "\n    "), ("    ", null)).WriteLine();
     }
 
     private static void WriteDetail(string label, string? value)
@@ -665,7 +675,7 @@ internal static class DescribeCommand
             return;
 
         AnsiConsole.MarkupLine("[bold]View definition:[/]");
-        AnsiConsole.MarkupLine("    {0}", Markup.Escape(query));
+        new SqlText(query, ("    ", null)).WriteLine();
     }
 
     // Writes the title on its own line, then returns the table to fill. A Spectre table title wraps

@@ -62,6 +62,12 @@ internal static class TuiText
         return style.Decoration == Decoration.None ? colour : $"{style.Decoration} {colour}".ToLowerInvariant();
     }
 
+    // `shown` as markup, with the colors that the painter gives it.
+    public static string Paint(SqlPainter painter, string shown) =>
+        string.Concat(painter.Paint(shown).Select(part => part.Style is { } style
+            ? $"[{Describe(style)}]{Markup.Escape(part.Text)}[/]"
+            : Markup.Escape(part.Text)));
+
     public static Style Border(bool focused) => focused ? new Style(Color.Yellow) : new Style(Color.Grey35);
 
     public static int SafeWidth()

@@ -389,6 +389,11 @@ internal static class SqlVocabulary
         "input",
         "language",
         "csharp",
+        // Inline procedures: CREATE PROCEDURE <name>(<param> <type>, …) LANGUAGE csharp AS $$ <body> $$,
+        // SHOW PROCEDURES and SHOW CREATE PROCEDURE <name>. Both words are plain identifiers to the
+        // parser and stay usable as names.
+        "procedure",
+        "procedures",
     ];
 
     internal static readonly string[] Functions = [

@@ -70,9 +70,16 @@ internal static class ResultsRenderer
                 for (int c = 0; c < count; c++)
                 {
                     string[] row = window[r];
-                    string text = Markup.Escape(TuiText.Clip(TuiText.OneLine(row.ElementAtOrDefault(view.ColLeft + c) ?? ""), 40));
+                    string value = row.ElementAtOrDefault(view.ColLeft + c) ?? "";
+                    string text = TuiText.Clip(TuiText.OneLine(value), 40);
                     bool selected = focused && view.RowTop + r == view.SelRow && view.ColLeft + c == view.SelCol;
-                    cells[c] = selected ? $"[black on aqua]{text}[/]" : text;
+
+                    if (selected)
+                        cells[c] = $"[black on aqua]{Markup.Escape(text)}[/]";
+                    else if (SqlColors.IsSqlColumn(view.Headers[view.ColLeft + c]))
+                        cells[c] = TuiText.Paint(new SqlPainter(Head(value)), text);
+                    else
+                        cells[c] = Markup.Escape(text);
                 }
 
                 table.AddRow(cells);
@@ -94,6 +101,10 @@ internal static class ResultsRenderer
             Height = height,
         };
     }
+
+    // The start of a value, enough to color the 40 characters that a grid cell shows. A frame draws many
+    // cells, and a statement can be long.
+    private static string Head(string value) => value.Length <= 200 ? value : value[..200];
 
     // The status line under the grid. When the status is too long for the line, the line says that M
     // shows all of it.
@@ -154,14 +165,13 @@ internal static class ResultsRenderer
                 string name = Markup.Escape(TuiText.Clip(headers[c], inner));
                 lines.Add(c == view.SelCol ? $"[black on aqua]{name}[/]" : $"[bold yellow]{name}[/]");
 
-                foreach (string line in TuiText.Wrap(row.ElementAtOrDefault(c) ?? "", inner - 2))
-                    lines.Add("  " + Markup.Escape(line));
+                foreach (string line in ValueLines(headers[c], row.ElementAtOrDefault(c) ?? "", inner - 2))
+                    lines.Add("  " + line);
             }
         }
         else
         {
-            foreach (string line in TuiText.Wrap(row.ElementAtOrDefault(view.SelCol) ?? "", inner))
-                lines.Add(Markup.Escape(line));
+            lines.AddRange(ValueLines(headers.ElementAtOrDefault(view.SelCol) ?? "", row.ElementAtOrDefault(view.SelCol) ?? "", inner));
         }
 
         // Two border rows and one row for the key line.
@@ -198,25 +208,37 @@ internal static class ResultsRenderer
         };
     }
 
+    // A value as lines of markup of at most `width` characters. SQL text has the colors of the editor.
+    private static IEnumerable<string> ValueLines(string header, string value, int width)
+    {
+        List<string> lines = TuiText.Wrap(value, width);
+
+        if (!SqlColors.IsSqlColumn(header))
+            return lines.Select(Markup.Escape);
+
+        SqlPainter painter = new(value);
+
+        return lines.Select(line => TuiText.Paint(painter, line));
+    }
+
     private static IRenderable RenderMessages(ResultView view, int height, int width, bool focused)
     {
         TuiMessage[] messages = view.Messages();
 
         int inner = Math.Max(10, width - 4);
 
-        // One line for the time and the statement, then the outcome below it, wrapped.
-        List<string> lines = new();
+        // One line for the time and the statement, then the outcome below it, wrapped. `Sql` is the
+        // statement to write after the markup. Only the lines in view get the SQL colors.
+        List<(string Markup, string Sql)> lines = new();
 
         foreach (TuiMessage m in messages)
         {
-            string time = $"[grey]{m.At:HH:mm:ss}[/]";
-            string sql = m.Sql.Length > 0 ? Markup.Escape(Abbreviate(m.Sql, Math.Max(10, inner - 9))) : "";
-            lines.Add($"{time} {sql}");
+            lines.Add(($"[grey]{m.At:HH:mm:ss}[/] ", m.Sql));
 
             string colour = m.Error ? "red" : "white";
 
             foreach (string line in TuiText.Wrap(m.Text, inner - 2))
-                lines.Add($"  [{colour}]{Markup.Escape(line)}[/]");
+                lines.Add(($"  [{colour}]{Markup.Escape(line)}[/]", ""));
         }
 
         // Two border rows and one row for the key line.
@@ -231,7 +253,8 @@ internal static class ResultsRenderer
             view.MessageFollow = true;
         }
 
-        List<IRenderable> shown = lines.Skip(view.MessageTop).Take(visible).Select(l => (IRenderable)new Markup(l)).ToList();
+        List<IRenderable> shown = lines.Skip(view.MessageTop).Take(visible).Select(l => (IRenderable)new Markup(
+            l.Sql.Length == 0 ? l.Markup : l.Markup + TuiText.Paint(new SqlPainter(l.Sql), Abbreviate(l.Sql, Math.Max(10, inner - 9))))).ToList();
 
         if (lines.Count == 0)
             shown.Add(new Markup("[grey](no messages)[/]"));

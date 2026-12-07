@@ -11,7 +11,8 @@ The screen has three panes:
 2. **Query Editor**, at the top right. It has coloring and completion, as the prompt does. Its
    header shows the [tabs](#tabs).
 3. **Query Results**, at the bottom right. It shows the rows of the last query of the active tab,
-   and one log line for each statement.
+   and one log line for each statement. SQL in the results and in the messages has the colors of
+   the editor. See [SQL in the output](output.md#sql-in-the-output).
 
 A status bar shows the time, the row count and errors. A key bar is at the bottom.
 

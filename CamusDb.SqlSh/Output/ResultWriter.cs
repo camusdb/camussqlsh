@@ -163,7 +163,11 @@ internal sealed class ResultWriter
         int i = 0;
 
         foreach (KeyValuePair<string, ColumnValue> item in current)
-            row[i++] = new BandedCell(ValueFormatter.Format(item.Value), band);
+        {
+            row[i++] = SqlOf(item) is { } sql
+                ? new BandedCell(new SqlText(sql), band)
+                : new BandedCell(ValueFormatter.Format(item.Value), band);
+        }
 
         table.AddRow(row);
     }
@@ -176,8 +180,20 @@ internal sealed class ResultWriter
 
         foreach (KeyValuePair<string, ColumnValue> item in row)
         {
-            string name = Markup.Escape(item.Key.PadLeft(nameWidth));
-            AnsiConsole.MarkupLine("[blue]{0}[/]: {1}", name, ValueFormatter.Format(item.Value));
+            string name = item.Key.PadLeft(nameWidth);
+
+            if (SqlOf(item) is { } sql)
+                new SqlText(sql, (name, new Style(Color.Blue)), (": ", null)).WriteLine();
+            else
+                AnsiConsole.MarkupLine("[blue]{0}[/]: {1}", Markup.Escape(name), ValueFormatter.Format(item.Value));
         }
+    }
+
+    // The SQL text of a cell, or null when the cell holds another value.
+    private static string? SqlOf(KeyValuePair<string, ColumnValue> cell)
+    {
+        return cell.Value.Type == ColumnType.String && !string.IsNullOrEmpty(cell.Value.StrValue) && SqlColors.IsSqlColumn(cell.Key)
+            ? cell.Value.StrValue
+            : null;
     }
 }

@@ -42,6 +42,23 @@ of a recursive CTE (`WITH RECURSIVE`). `CADB0560` (a recursive CTE went past its
 `CADB0561` (a function in `FROM` made too many rows) show the `SET CLUSTER SETTING` statement that
 raises the limit. See [Error Codes](https://camusdb.github.io/docs/error-codes/).
 
+## SQL in the output
+
+SQL that the shell shows has the [colors of the prompt](interactive-shell.md#syntax-coloring):
+
+- The statement of `SHOW CREATE TABLE`, `VIEW`, `MATERIALIZED VIEW`, `SEQUENCE`, `FUNCTION`,
+  `PROCEDURE` and `TRIGGER`.
+- The statements of `SHOW QUERIES`, `SHOW SLOW QUERIES`, `SHOW TRANSACTIONS` and
+  `SHOW STATEMENT STATS`.
+- The indexes, constraints, triggers and definitions of `\d`, `\d+` and `\df+`.
+- The statement of `show prepared`, and the line of a statement that an error shows.
+
+The name of a result column decides: `sql`, a name that ends with `_sql`, or a name that starts with
+`create` and a space. Thus a column of your own with such a name also has colors.
+
+The colors show only in a terminal. A pipe and a file get the SQL as plain text, also with
+`--force-rich`.
+
 ## Vertical output (`\G`)
 
 End a statement with `\G` instead of `;` to show one column on each line:

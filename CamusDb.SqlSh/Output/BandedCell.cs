@@ -20,19 +20,24 @@ internal sealed class BandedCell : Renderable
 {
     private const int Gutter = 1;
 
-    private readonly Markup content;
+    private readonly IRenderable content;
 
     private readonly Style? band;
 
     public BandedCell(string markup, Style? band)
+        : this(new Markup(markup), band)
     {
-        content = new Markup(markup);
+    }
+
+    public BandedCell(IRenderable content, Style? band)
+    {
+        this.content = content;
         this.band = band;
     }
 
     protected override Measurement Measure(RenderOptions options, int maxWidth)
     {
-        Measurement inner = ((IRenderable)content).Measure(options, InnerWidth(maxWidth));
+        Measurement inner = content.Measure(options, InnerWidth(maxWidth));
 
         return new Measurement(inner.Min + (2 * Gutter), inner.Max + (2 * Gutter));
     }
@@ -41,7 +46,7 @@ internal sealed class BandedCell : Renderable
     {
         int innerWidth = InnerWidth(maxWidth);
 
-        List<SegmentLine> lines = Segment.SplitLines(((IRenderable)content).Render(options, innerWidth));
+        List<SegmentLine> lines = Segment.SplitLines(content.Render(options, innerWidth));
 
         Style padStyle = band ?? Style.Plain;
 

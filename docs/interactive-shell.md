@@ -308,6 +308,8 @@ functions. A `$$` function body has the color of a string, also when it continue
 string or a `/* */` comment that continues on more lines also keeps its color. A colored word that the server does not reserve is still a
 valid table or column name.
 
+SQL in the output has the same colors. See [SQL in the output](output.md#sql-in-the-output).
+
 ## Autocompletion
 
 `Tab` completes the word at the cursor. The suggestions depend on the word before it:
