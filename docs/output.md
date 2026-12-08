@@ -37,7 +37,8 @@ TIME`. With `--format json` or `--format yaml`, the warning goes to standard err
 
 An error shows the exception type, the error code and the message. If the message gives a line
 and a column, the shell shows that line with a `^` under the column. `CADB0516`, `CADB0517`,
-`CADB0519` and `CADB0847` also show a hint. `CADB0533` shows a hint when the server refuses a part
+`CADB0519` and `CADB0847` also show a hint. The hint of `CADB0517` tells whether a `GRANT` can give the
+right, or whether only the owner or a superuser has it. `CADB0533` shows a hint when the server refuses a part
 of a recursive CTE (`WITH RECURSIVE`). `CADB0560` (a recursive CTE went past its limit) and
 `CADB0561` (a function in `FROM` made too many rows) show the `SET CLUSTER SETTING` statement that
 raises the limit. See [Error Codes](https://camusdb.github.io/docs/error-codes/).
@@ -50,7 +51,7 @@ SQL that the shell shows has the [colors of the prompt](interactive-shell.md#syn
   `PROCEDURE` and `TRIGGER`.
 - The statements of `SHOW QUERIES`, `SHOW SLOW QUERIES`, `SHOW TRANSACTIONS` and
   `SHOW STATEMENT STATS`.
-- The indexes, constraints, triggers and definitions of `\d`, `\d+` and `\df+`.
+- The indexes, constraints, triggers and definitions of `\d`, `\d+`, `\df+` and `\dp+`.
 - The statement of `show prepared`, and the line of a statement that an error shows.
 
 The name of a result column decides: `sql`, a name that ends with `_sql`, or a name that starts with

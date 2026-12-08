@@ -156,6 +156,13 @@ internal sealed class ShellSession
             return;
         }
 
+        // `\dp` lists the procedures that CALL can run in the current database.
+        if (IsDescribeProceduresCommand(sql, out bool proceduresVerbose, out string? proceduresPattern))
+        {
+            await DescribeCommand.ListProceduresAsync(Connection, proceduresVerbose, proceduresPattern);
+            return;
+        }
+
         // The shell commands above only read, or check their own work. Each SQL statement is checked
         // here, before it goes to the server.
         if (ReadOnly)
@@ -293,8 +300,8 @@ internal sealed class ShellSession
     }
 
     // Loads the editor vocabulary again when the transaction that ended ran a schema statement. The
-    // relations, the indexes, the inline functions and the triggers can all change. A failed load
-    // keeps the old names, because the statement itself completed.
+    // relations, the indexes, the inline functions, the inline procedures and the triggers can all
+    // change. A failed load keeps the old names, because the statement itself completed.
     private async Task OnTransactionEndedAsync()
     {
         if (!transactionChangedSchema)
@@ -309,6 +316,7 @@ internal sealed class ShellSession
         {
             await editor.RefreshDatabaseVocabularyAsync(Connection);
             await editor.RefreshInlineFunctionsAsync(Connection);
+            await editor.Completion.RefreshInlineProceduresAsync(Connection);
             await editor.Completion.RefreshTriggersAsync(Connection);
         }
         catch (Exception)

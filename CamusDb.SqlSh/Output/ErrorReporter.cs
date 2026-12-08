@@ -68,7 +68,7 @@ internal static class ErrorReporter
                 break;
 
             case "CADB0517":
-                AnsiConsole.MarkupLine("[grey58]Authenticated, but missing a privilege on some table the statement touches. Grant it with[/] [cyan]GRANT … ON db.* TO <user>[/][grey58], as a superuser.[/]");
+                WritePrivilegeHint(ex.Message);
                 break;
 
             case "CADB0519":
@@ -98,7 +98,7 @@ internal static class ErrorReporter
                 WriteRaiseSettingHint(ex.Message);
                 break;
 
-            // An inline function or inline trigger body that does not compile, or that uses a
+            // An inline function, procedure or trigger body that does not compile, or that uses a
             // refused type or member. Each finding names a line and a column of the body, not of
             // the statement.
             case "CADB0838" or "CADB0839":
@@ -107,6 +107,27 @@ internal static class ErrorReporter
         }
 
         AnsiConsole.WriteLine();
+    }
+
+    // CADB0517 is the code of each refusal for a missing right, and a GRANT fixes only some of them. The
+    // server names the privilege in those: "Missing Select privilege on table 'shop.orders'". Other rights
+    // belong to a superuser or to the owner of an object, and there is no GRANT for them: "Only a superuser
+    // or the owner may call procedure 'shop.transfer'", "Loaded extensions require a superuser". A message
+    // of neither kind tells its own fix.
+    private static void WritePrivilegeHint(string message)
+    {
+        // The name of an object can hold any of the words below.
+        message = Regex.Replace(message, "'[^']*'", "''");
+
+        if (message.Contains("privilege", StringComparison.OrdinalIgnoreCase))
+        {
+            AnsiConsole.MarkupLine("[grey58]Authenticated, but missing a privilege on some table the statement touches. Grant it with[/] [cyan]GRANT … ON db.* TO <user>[/][grey58], as a superuser.[/]");
+        }
+        else if (message.Contains("superuser", StringComparison.OrdinalIgnoreCase))
+        {
+            string who = message.Contains("owner may", StringComparison.OrdinalIgnoreCase) ? "the owner or a superuser" : "a superuser";
+            AnsiConsole.MarkupLine($"[grey58]A GRANT cannot give this right. Run the statement as {who}.[/]");
+        }
     }
 
     // The fixes for the CADB0533 messages about recursive CTEs. Another CADB0533 message gets no hint.
@@ -199,12 +220,12 @@ internal static class ErrorReporter
         WriteCaretLine(lines[line - 1], col - 1, note: null);
     }
 
-    // The most findings of one inline function that get a caret. The message names all of them.
+    // The most findings of one inline body that get a caret. The message names all of them.
     private const int MaxBodyCarets = 3;
 
-    // A failed CREATE FUNCTION or CREATE TRIGGER … LANGUAGE csharp names each problem as
-    // "(line,column): message", where line 1 is the text right after the opening $$. The positions are moved to the statement, so the caret
-    // lands under the body text that the user typed:
+    // A failed CREATE FUNCTION, CREATE PROCEDURE or CREATE TRIGGER … LANGUAGE csharp names each problem as
+    // "(line,column): message", where line 1 is the text right after the opening $$. The positions are
+    // moved to the statement, so the caret lands under the body text that the user typed:
     //
     //     Function 'slugify' does not compile: (2,12): CS0103: The name 'z' does not exist …
     //
@@ -217,7 +238,7 @@ internal static class ErrorReporter
 
         Match head = Regex.Match(
             message,
-            @"(?<kind>Function|Trigger) '(?<name>[^']+)' (?:does not compile|is refused): (?<findings>\(\d+,\d+\): .*)$",
+            @"(?<kind>Function|Procedure|Trigger) '(?<name>[^']+)' (?:does not compile|is refused): (?<findings>\(\d+,\d+\): .*)$",
             RegexOptions.Singleline);
 
         if (!head.Success)
@@ -270,15 +291,13 @@ internal static class ErrorReporter
         }
     }
 
-    // The statement of `sql` that creates the function or the trigger `name`, with its line breaks
-    // as "\n". `kind` is "Function" or "Trigger", as the message names it. The scanner splits the
-    // text the way the shell sent it. Its comments are blank, but every line keeps its place, and
-    // the body is raw text.
+    // The statement of `sql` that creates the function, the procedure or the trigger `name`, with its
+    // line breaks as "\n". `kind` is "Function", "Procedure" or "Trigger", as the message names it. The
+    // scanner splits the text the way the shell sent it. Its comments are blank, but every line keeps
+    // its place, and the body is raw text.
     private static string? FindCreateStatement(string sql, string kind, string name)
     {
-        string pattern = kind == "Trigger"
-            ? @"^create\s+trigger\s+`?(?<name>[A-Za-z_][A-Za-z0-9_]*)`?"
-            : @"^create\s+(?:or\s+replace\s+)?function\s+`?(?<name>[A-Za-z_][A-Za-z0-9_]*)`?";
+        string pattern = $@"^create\s+(?:or\s+replace\s+)?{kind}\s+`?(?<name>[A-Za-z_][A-Za-z0-9_]*)`?";
 
         foreach ((string statement, bool _) in SqlKind.EscapeStringIntoLines(sql.Replace("\r\n", "\n")))
         {

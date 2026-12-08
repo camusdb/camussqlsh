@@ -13,7 +13,8 @@ The shell runs these commands itself. All other text goes to the server as SQL.
 | `source <file> [--force]` | Run a file of statements. See [Scripting](scripting.md#script-files). |
 | `\d [name]`, `\d+ [name]` | List the relations, or describe one. See [Describing objects](#describing-objects). |
 | `\dt`, `\dv`, `\dm`, `\ds`, `\di [pattern]` | List the tables, views, materialized views, sequences or indexes. |
-| `\df [pattern]`, `\df+ [pattern]` | List the inline functions. See [Inline functions and triggers](#inline-functions-and-triggers). |
+| `\df [pattern]`, `\df+ [pattern]` | List the inline functions. See [Inline functions, procedures and triggers](#inline-functions-procedures-and-triggers). |
+| `\dp [pattern]`, `\dp+ [pattern]` | List the procedures that `CALL` can run. See [Inline functions, procedures and triggers](#inline-functions-procedures-and-triggers). |
 | `\l` | List the databases. This is the same as `show databases`. |
 | `show prepared [sql]`, `\prepared` | Show the statements that the driver keeps prepared. |
 | `\plan [flow\|table]` | Set how `EXPLAIN` shows a plan. See [Query plans](output.md#query-plans-explain). |
@@ -23,7 +24,7 @@ The shell runs these commands itself. All other text goes to the server as SQL.
 | `help`, `\h`, `\?`, `?`, `/help` | List the shell commands. |
 | `exit`, `quit`, `\q`, `/quit`, `/exit` | Leave the shell. |
 
-A `/` prefix is the same as `\` for `\d`, `\df`, `\l`, `\plan` and `\export`.
+A `/` prefix is the same as `\` for `\d`, `\df`, `\dp`, `\l`, `\plan` and `\export`.
 
 ## Switching databases
 
@@ -110,11 +111,13 @@ Indexes:
     "users_mixed" (`score` DESC, (jsonb_object_field_text(`doc`, 'email')))
 ```
 
-## Inline functions and triggers
+## Inline functions, procedures and triggers
 
-An inline function is a SQL scalar function with a C# body in the statement. An inline trigger is
-a row trigger with a C# body in the statement. The server compiles each body. See
-[Inline functions](https://github.com/camusdb/camusdb/blob/main/docs/csharp-extensions.md#inline-functions)
+An inline function is a SQL scalar function with a C# body in the statement. An inline procedure is
+a procedure with a C# body, and `CALL` runs it. An inline trigger is a row trigger with a C# body.
+The server compiles each body. See
+[Inline functions](https://github.com/camusdb/camusdb/blob/main/docs/csharp-extensions.md#inline-functions),
+[Procedures in C#](https://github.com/camusdb/camusdb/blob/main/docs/csharp-extensions.md#procedures-in-c)
 and [Triggers in C#](https://github.com/camusdb/camusdb/blob/main/docs/csharp-extensions.md#triggers-in-c)
 for the rules of the body. Type the statements as you type other SQL:
 
@@ -128,6 +131,13 @@ CREATE TRIGGER slug ON posts BEFORE INSERT, UPDATE LANGUAGE csharp AS $$
     if (NEW!.title is { } title)
         NEW.slug = slugify(title);
 $$;
+
+CREATE PROCEDURE rename_post(title STRING, new_title STRING) LANGUAGE csharp AS $$
+    await Sql.Set("t", title).Set("n", new_title)
+             .ExecuteAsync("UPDATE posts SET title = @n WHERE title = @t");
+$$;
+
+CALL rename_post('Draft', 'First post');
 ```
 
 The shell reads the text between `$$` and `$$` as raw text:
@@ -166,10 +176,26 @@ List of functions
 └─────────┴───────────┴─────────┴──────────────┴──────────┴───────┘
 ```
 
+`\dp` lists the procedures that `CALL` can run in the current database: the inline procedures and the
+procedures of the installed C# extensions. The `Extension` column shows only when the list has a
+procedure of an extension. `\dp+` adds the same details as `\df+`. An extension procedure has no source
+to show. For rows that a program reads, use `SHOW PROCEDURES` and `SHOW CREATE PROCEDURE`. In psql, `\dp`
+is a different command, which lists privileges.
+
+```text
+camus> \dp
+List of procedures
+┌─────────────┬────────────────────────────────┬────────┬───────┐
+│ Name        │ Arguments                      │ Form   │ Owner │
+├─────────────┼────────────────────────────────┼────────┼───────┤
+│ rename_post │ title STRING, new_title STRING │ csharp │ ada   │
+└─────────────┴────────────────────────────────┴────────┴───────┘
+```
+
 When a body does not compile (`CADB0838`) or uses a type or a member that the server refuses
 (`CADB0839`), the server gives a line and a column in the body. The shell shows a caret under that
 position in the statement, for each of the first three problems. This applies to
-`CREATE FUNCTION` and to `CREATE TRIGGER … LANGUAGE csharp`:
+`CREATE FUNCTION`, to `CREATE PROCEDURE` and to `CREATE TRIGGER … LANGUAGE csharp`:
 
 ```text
 CamusException (CADB0838): Function 'broken' does not compile: (2,12): CS0103: The name 'z' does
@@ -220,7 +246,7 @@ modes that the statement named.
 
 ### Schema statements in a transaction
 
-The server setting `transactional_ddl_enabled` (off by default) decides what a schema statement does
+The server setting `transactional_ddl_enabled` (on by default) decides what a schema statement does
 in a transaction:
 
 - With the setting off, `CREATE`, `ALTER` and `DROP` commit at once. A later `rollback` does not undo
@@ -232,8 +258,9 @@ in a transaction:
   at a time in each database. A transaction that waits more than 30 seconds for its turn fails with
   `CADB0504`.
 
-The completion loads the names of the relations, functions and triggers outside the transaction. Thus,
-with the setting on, a table that the transaction creates is not in the completion before `commit`.
+The completion loads the names of the relations, functions, procedures and triggers outside the
+transaction. Thus, with the setting on, a table that the transaction creates is not in the completion
+before `commit`.
 After `commit` or `rollback` of a transaction with a schema statement, the shell loads the names
 again.
 
@@ -330,8 +357,10 @@ SQL in the output has the same colors. See [SQL in the output](output.md#sql-in-
 | `set cluster setting`, `reset cluster setting` | Configuration keys. |
 | `drop function [if exists]`, `alter function`, `show create function`, `create or replace function` | Inline functions of the current database. |
 | `\df`, `\df+`, as the first word | Inline functions of the current database. |
+| `drop procedure [if exists]`, `alter procedure`, `show create procedure`, `create or replace procedure` | Inline procedures of the current database. |
+| `\dp`, `\dp+`, as the first word | Inline procedures of the current database. |
 | `language` | `csharp`. |
-| `call`, as the first word | Procedures of the loaded C# extensions. |
+| `call`, as the first word | Inline procedures of the current database, and procedures of the loaded C# extensions. |
 | `external name` | Trigger types of the loaded C# extensions, in quotes. |
 | Any other word | Keywords, functions (also the inline functions) and shell commands. |
 
@@ -345,8 +374,8 @@ show ranges from index users@⇥ -- "users@by_email", "users@~pk", …
 drop index users.⇥             -- "users.by_email", …
 ```
 
-The shell loads table, view, sequence, inline function and trigger names at start, after `use`,
-and after a statement that changes the schema. A dropped function stays colored until the shell
+The shell loads table, view, sequence, inline function, inline procedure and trigger names at start,
+after `use`, and after a statement that changes the schema. A dropped function stays colored until the shell
 starts again. It loads the indexes of a table at the first `Tab` that needs them. If that
 load is slow, that `Tab` completes nothing, and the next one uses the loaded names.
 

@@ -361,9 +361,22 @@ internal static class SqlKind
     // database from SHOW FUNCTIONS. `\df+` adds the compile state and the source of each function.
     internal static bool IsDescribeFunctionsCommand(string sql, out bool verbose, out string? pattern)
     {
+        return IsDescribeRoutinesCommand(sql, "df", out verbose, out pattern);
+    }
+
+    // `\dp [pattern]` (or `/dp`), which lists the procedures that CALL can run in the current database,
+    // from SHOW PROCEDURES. `\dp+` adds the compile state and the source of each inline procedure. In
+    // psql, `\dp` lists the privileges of the tables.
+    internal static bool IsDescribeProceduresCommand(string sql, out bool verbose, out string? pattern)
+    {
+        return IsDescribeRoutinesCommand(sql, "dp", out verbose, out pattern);
+    }
+
+    private static bool IsDescribeRoutinesCommand(string sql, string name, out bool verbose, out string? pattern)
+    {
         Match match = Regex.Match(
             sql.Trim().TrimEnd(';').Trim(),
-            """^[\\/]df(?<verbose>\+?)(?:\s+(?<pattern>\S.*))?$""");
+            $"""^[\\/]{name}(?<verbose>\+?)(?:\s+(?<pattern>\S.*))?$""");
 
         verbose = match.Success && match.Groups["verbose"].Value.Length > 0;
         pattern = match.Success && match.Groups["pattern"].Success ? match.Groups["pattern"].Value.Trim() : null;
@@ -768,7 +781,8 @@ internal static class SqlKind
                trimmedSql.StartsWith("truncate ", StringComparison.InvariantCultureIgnoreCase) ||
                trimmedSql.StartsWith("alter table ", StringComparison.InvariantCultureIgnoreCase) ||
                IsTriggerDDL(trimmedSql) ||
-               IsFunctionDDL(trimmedSql);
+               IsFunctionDDL(trimmedSql) ||
+               IsProcedureDDL(trimmedSql);
     }
 
     // Inline function DDL: CREATE [OR REPLACE] FUNCTION … LANGUAGE csharp AS $$ … $$, DROP FUNCTION
@@ -791,6 +805,24 @@ internal static class SqlKind
         return StartsWithWords(sql, "create", "function") ||
                StartsWithWords(sql, "create", "or", "replace", "function") ||
                StartsWithWords(sql, "drop", "function");
+    }
+
+    // Inline procedure DDL: CREATE [OR REPLACE] PROCEDURE … LANGUAGE csharp AS $$ … $$, DROP PROCEDURE
+    // and ALTER PROCEDURE … OWNER TO. The server dispatches each one as schema DDL of the current
+    // database, as it does for a function. CALL is not here, because it is DML.
+    internal static bool IsProcedureDDL(string sql)
+    {
+        return ChangesProcedureSet(sql) ||
+               StartsWithWords(sql, "alter", "procedure");
+    }
+
+    // The procedure DDL that can add or remove a name, which the completion cache holds. ALTER
+    // PROCEDURE … OWNER TO changes no name.
+    internal static bool ChangesProcedureSet(string sql)
+    {
+        return StartsWithWords(sql, "create", "procedure") ||
+               StartsWithWords(sql, "create", "or", "replace", "procedure") ||
+               StartsWithWords(sql, "drop", "procedure");
     }
 
     // Trigger DDL, of both forms: CREATE TRIGGER … EXTERNAL NAME '<Type>' and CREATE TRIGGER …

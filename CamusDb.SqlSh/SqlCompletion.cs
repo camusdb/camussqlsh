@@ -29,6 +29,9 @@ using RadLine;
 /// current database come from "show functions", with the relation names: their names are offered
 /// after DROP, ALTER, SHOW CREATE and CREATE OR REPLACE FUNCTION and after `\df`, and with the
 /// static vocabulary everywhere else. LANGUAGE completes to csharp, the one language there is.
+/// The inline procedures of the current database come from "show procedures", with the relation
+/// names: their names are offered after CALL, with those of the extensions, after DROP, ALTER, SHOW
+/// CREATE and CREATE OR REPLACE PROCEDURE, and after `\dp`.
 /// The triggers of the current database come from "show triggers", with the relation names: their
 /// names are offered after DROP TRIGGER and SHOW CREATE TRIGGER, and the ON after such a name
 /// offers the tables that have a trigger of that name.
@@ -78,12 +81,13 @@ internal sealed class SqlCompletion : ITextCompletion
     private volatile string[] _procedures = [];
     private volatile string[] _triggerTypes = [];
     private volatile string[] _inlineFunctions = [];
+    private volatile string[] _inlineProcedures = [];
 
     // The triggers of the current database, of both forms, with the table of each one. A trigger
     // name is unique on its table only, so one name can have more than one table.
     private volatile (string Name, string Table)[] _triggers = [];
 
-    // The languages of CREATE FUNCTION … LANGUAGE <language>.
+    // The languages of CREATE FUNCTION, PROCEDURE and TRIGGER … LANGUAGE <language>.
     private static readonly string[] FunctionLanguages = ["csharp"];
 
     // The connection the table cache was loaded over, kept so an index list can be fetched later,
@@ -138,14 +142,17 @@ internal sealed class SqlCompletion : ITextCompletion
         if (IsSequenceContext(prefix) && _sequences.Length > 0)
             return _sequences;
 
-        if (IsProcedureContext(prefix) && _procedures.Length > 0)
-            return _procedures;
+        if (IsProcedureContext(prefix) && _procedures.Length + _inlineProcedures.Length > 0)
+            return Vocabulary(_procedures.Concat(_inlineProcedures));
 
         if (IsTriggerTypeContext(prefix) && _triggerTypes.Length > 0)
             return _triggerTypes;
 
-        if (IsFunctionNameContext(prefix) && _inlineFunctions.Length > 0)
+        if (IsRoutineNameContext(prefix, "function", "df") && _inlineFunctions.Length > 0)
             return _inlineFunctions;
+
+        if (IsRoutineNameContext(prefix, "procedure", "dp") && _inlineProcedures.Length > 0)
+            return _inlineProcedures;
 
         if (IsLanguageContext(prefix))
             return FunctionLanguages;
@@ -175,18 +182,20 @@ internal sealed class SqlCompletion : ITextCompletion
         return LastToken(prefix) is "\\d" or "\\d+" or "/d" or "/d+";
     }
 
-    // The name of an inline function that exists: DROP FUNCTION [IF EXISTS] <name>, ALTER FUNCTION
-    // <name>, SHOW CREATE FUNCTION <name> and CREATE OR REPLACE FUNCTION <name>, and the shell's
-    // `\df` and `\df+` as the first word. CREATE FUNCTION names a function that does not exist yet,
-    // so nothing is offered there.
-    private static bool IsFunctionNameContext(string prefix)
+    // The name of an inline function or procedure that exists. `noun` is "function" or "procedure":
+    // DROP <noun> [IF EXISTS] <name>, ALTER <noun> <name>, SHOW CREATE <noun> <name> and CREATE OR
+    // REPLACE <noun> <name>. `command` is the shell's command for the noun, "df" or "dp", as the first
+    // word and with an optional `+`. CREATE <noun> names one that does not exist yet, so nothing is
+    // offered there.
+    private static bool IsRoutineNameContext(string prefix, string noun, string command)
     {
-        if (TokenFromEnd(prefix, 1).Length == 0 && LastToken(prefix) is "\\df" or "\\df+" or "/df" or "/df+")
+        if (TokenFromEnd(prefix, 1).Length == 0 && LastToken(prefix) is ['\\' or '/', .. string typed] &&
+            (typed == command || typed == command + "+"))
             return true;
 
         int at = SkipIfExists(prefix);
 
-        if (!string.Equals(TokenFromEnd(prefix, at), "function", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(TokenFromEnd(prefix, at), noun, StringComparison.OrdinalIgnoreCase))
             return false;
 
         string before = TokenFromEnd(prefix, at + 1);
@@ -245,7 +254,7 @@ internal sealed class SqlCompletion : ITextCompletion
         return Vocabulary(_triggers.Where(t => string.Equals(t.Name, trigger, StringComparison.OrdinalIgnoreCase)).Select(t => t.Table));
     }
 
-    // CREATE FUNCTION … LANGUAGE <language>.
+    // CREATE FUNCTION, PROCEDURE and TRIGGER … LANGUAGE <language>.
     private static bool IsLanguageContext(string prefix)
     {
         return string.Equals(LastToken(prefix), "language", StringComparison.OrdinalIgnoreCase);
@@ -600,6 +609,7 @@ internal sealed class SqlCompletion : ITextCompletion
         }
 
         await RefreshInlineFunctionsAsync(connection);
+        await RefreshInlineProceduresAsync(connection);
         await RefreshTriggersAsync(connection);
     }
 
@@ -660,6 +670,29 @@ internal sealed class SqlCompletion : ITextCompletion
 
         _inlineFunctions = Vocabulary(functions);
         RebuildStaticWords();
+    }
+
+    /// <summary>
+    /// Loads the inline procedure names of the current database from SHOW PROCEDURES. A user with
+    /// SELECT on the database can run it. The rows of the extensions are left out: only a superuser can
+    /// call such a procedure, and <see cref="RefreshExtensionsAsync"/> loads those names for a superuser.
+    /// A row in the <c>unloading</c> state is the code of a dropped or replaced procedure. A failed load
+    /// (a server that predates inline procedures) keeps the names that were loaded before.
+    /// </summary>
+    public async Task RefreshInlineProceduresAsync(CamusConnection connection)
+    {
+        List<string> procedures = new();
+
+        bool loaded = await LoadNamesAsync(
+            connection,
+            "show procedures",
+            procedures,
+            "name",
+            row => Cell(row, "state") is not "unloading" && Cell(row, "form") is not "extension",
+            fallbackToFirstColumn: false);
+
+        if (loaded)
+            _inlineProcedures = Vocabulary(procedures);
     }
 
     // The words offered where no context applies: the static vocabulary and the function names

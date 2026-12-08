@@ -237,6 +237,8 @@ internal sealed class StatementRunner
                 _completion?.InvalidateIndexes();
             else if (ChangesFunctionSet(sql) && _completion is not null)
                 await _completion.RefreshInlineFunctionsAsync(connection);
+            else if (ChangesProcedureSet(sql) && _completion is not null)
+                await _completion.RefreshInlineProceduresAsync(connection);
             else if (IsTriggerDDL(sql) && _completion is not null)
                 await _completion.RefreshTriggersAsync(connection);
         }
@@ -326,6 +328,7 @@ internal sealed class StatementRunner
             if (_completion is not null)
             {
                 await _completion.RefreshInlineFunctionsAsync(_session.Connection);
+                await _completion.RefreshInlineProceduresAsync(_session.Connection);
                 await _completion.RefreshTriggersAsync(_session.Connection);
             }
         }

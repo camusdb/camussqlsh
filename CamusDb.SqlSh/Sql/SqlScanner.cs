@@ -334,7 +334,7 @@ public sealed partial class SqlScanner
     }
 
     // The names that the shell knows after a '/' (see SqlVocabulary.SlashCommands), other than export.
-    [GeneratedRegex("^(?:d[tvmsi]*|df|l|plan|help|quit|exit)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^(?:d[tvmsi]*|df|dp|l|plan|help|quit|exit)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SlashCommandName();
 
     private static bool StartsWord(string text, int start, string word)

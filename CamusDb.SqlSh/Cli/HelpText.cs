@@ -108,6 +108,8 @@ internal static class HelpText
         AnsiConsole.MarkupLine("                                or indexes; the letters combine, as in [cyan]\\dtv[/]");
         AnsiConsole.MarkupLine("  [cyan]\\df[/] [[pattern]]              List the inline functions of the current database;");
         AnsiConsole.MarkupLine("                                [cyan]\\df+[/] adds the compile state and the source");
+        AnsiConsole.MarkupLine("  [cyan]\\dp[/] [[pattern]]              List the procedures that [cyan]CALL[/] can run;");
+        AnsiConsole.MarkupLine("                                [cyan]\\dp+[/] adds the compile state and the source");
         AnsiConsole.MarkupLine("  [cyan]\\l[/]                          List the databases, like [cyan]show databases[/]");
         AnsiConsole.MarkupLine("  [cyan]show prepared[/] [[sql]]         What the driver keeps prepared; with SQL, whether that");
         AnsiConsole.MarkupLine("                                statement is prepared (alias: [cyan]\\prepared[/])");

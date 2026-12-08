@@ -38,8 +38,8 @@ The shell reads the file as a stream, so the file size is not important. The she
 statements at semicolons. It ignores a semicolon in:
 
 - Single-quoted and double-quoted strings, and backtick identifiers.
-- `$$ … $$` and `$tag$ … $tag$` dollar-quoted text, the body of `CREATE FUNCTION` and of
-  `CREATE TRIGGER … LANGUAGE csharp`. The text is raw up to the same quote: it can hold quotes,
+- `$$ … $$` and `$tag$ … $tag$` dollar-quoted text, the body of `CREATE FUNCTION`, of
+  `CREATE PROCEDURE` and of `CREATE TRIGGER … LANGUAGE csharp`. The text is raw up to the same quote: it can hold quotes,
   semicolons and comments.
 - `--` line comments and `/* */` block comments.
 - `#` line comments before the first token of a statement.
