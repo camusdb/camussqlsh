@@ -580,9 +580,13 @@ internal static class SqlKind
     // the server marks the build that the database installed as `installed`, and adds a `missing` row
     // for each build that the database installed and this node does not load. Sent with no database,
     // each row said `available`, and a missing build never showed.
+    // SHOW GRANTS FOR PUBLIC lists what every user may execute in the database of the request. Sent with
+    // no database, the server refuses it. The other forms of SHOW GRANTS read no database.
     internal static bool ReadsCurrentDatabase(string sql)
     {
-        return StartsWithWords(sql.Trim(), "show", "extensions");
+        return StartsWithWords(sql.Trim(), "show", "extensions") ||
+               StartsWithWords(sql, "show", "grants", "for", "public") ||
+               StartsWithWords(sql, "show", "grants", "for", "`public`");
     }
 
     // Whether a query goes on a connection with no database: a system-level query, except one that
@@ -610,6 +614,64 @@ internal static class SqlKind
                // rather than keywords, so both prefixes are matched by words.
                StartsWithWords(trimmedSql, "flush", "privileges") ||
                StartsWithWords(trimmedSql, "flush", "sessions");
+    }
+
+    // GRANT and REVOKE EXECUTE ON EXTENSION, FUNCTION or PROCEDURE. They are the only grants that use the
+    // current database and the open transaction: a name with no database is in the current one, and a
+    // change for PUBLIC commits or rolls back with the transaction, as CREATE FUNCTION does.
+    //
+    // The scope decides, not the privilege: the server takes a list (EXECUTE, EXECUTE is one EXECUTE), so the
+    // words up to ON are skipped. A list that the server refuses on a function is refused in the database too.
+    internal static bool IsRoutineGrant(string sql)
+    {
+        int position = 0;
+
+        if (NextWord(sql, ref position, out _) is not ("grant" or "revoke"))
+            return false;
+
+        // A privilege list is a few words. The bound keeps a long statement from being read to its end.
+        for (int words = 0; words < 16; words++)
+        {
+            string? word = NextWord(sql, ref position, out _);
+
+            if (word is null)
+                return false;
+
+            if (word == "on")
+                return NextWord(sql, ref position, out bool spaced) is "extension" or "function" or "procedure" && spaced;
+        }
+
+        return false;
+    }
+
+    // The next word at or after `position`, in lower case: a run of letters, digits and underscores, after any
+    // whitespace and commas. Null at any other character, at a comment or a quote too, and at the end.
+    // `spaced` is true when whitespace follows the word, so the database in `ON function.*` is not a kind.
+    private static string? NextWord(string sql, ref int position, out bool spaced)
+    {
+        spaced = false;
+
+        while (position < sql.Length && (char.IsWhiteSpace(sql[position]) || sql[position] == ','))
+            position++;
+
+        int start = position;
+
+        while (position < sql.Length && (char.IsLetterOrDigit(sql[position]) || sql[position] == '_'))
+            position++;
+
+        if (position == start)
+            return null;
+
+        spaced = position < sql.Length && char.IsWhiteSpace(sql[position]);
+        return sql[start..position].ToLowerInvariant();
+    }
+
+    // Whether a statement goes on a connection with no database, outside the open transaction: a
+    // server-level statement, except a grant on a function when the session has a database. With no
+    // database, such a grant can still name its own: GRANT EXECUTE ON FUNCTION shop.f TO app.
+    internal static bool RunsOnEndpoint(string sql, string connectionString)
+    {
+        return IsServerLevelDDL(sql) && !(IsRoutineGrant(sql) && HasDatabase(connectionString));
     }
 
     // Everything the server dispatches before opening a database — database lifecycle DDL, user and

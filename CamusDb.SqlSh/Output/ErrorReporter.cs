@@ -116,6 +116,17 @@ internal static class ErrorReporter
     // of neither kind tells its own fix.
     private static void WritePrivilegeHint(string message)
     {
+        // "Missing EXECUTE privilege on function 'shop.f' for user 'app'". The user can be the owner of a view
+        // or a procedure, and not the user of the session.
+        if (MissingExecute.Match(message) is { Success: true } execute)
+        {
+            string grant = $"GRANT EXECUTE ON {execute.Groups["kind"].Value.ToUpperInvariant()} {execute.Groups["name"].Value} TO {execute.Groups["user"].Value}";
+            string granter = execute.Groups["kind"].Value == "extension" ? "a superuser" : "its owner or a superuser";
+
+            AnsiConsole.MarkupLine($"[grey58]Grant it with[/] [cyan]{Markup.Escape(grant)}[/][grey58], as {granter}.[/]");
+            return;
+        }
+
         // The name of an object can hold any of the words below.
         message = Regex.Replace(message, "'[^']*'", "''");
 
@@ -129,6 +140,9 @@ internal static class ErrorReporter
             AnsiConsole.MarkupLine($"[grey58]A GRANT cannot give this right. Run the statement as {who}.[/]");
         }
     }
+
+    private static readonly Regex MissingExecute = new(
+        "^Missing EXECUTE privilege on (?<kind>extension|function|procedure) '(?<name>[^']+)' for user '(?<user>[^']+)'", RegexOptions.CultureInvariant);
 
     // The fixes for the CADB0533 messages about recursive CTEs. Another CADB0533 message gets no hint.
     private static void WriteRecursionHint(string message)

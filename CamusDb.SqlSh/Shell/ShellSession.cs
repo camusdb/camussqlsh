@@ -210,16 +210,16 @@ internal sealed class ShellSession
     // Endpoint= list (see EndpointFailover).
     private async Task ExecuteServerStatement(string sql, bool vertical, CancellationToken token)
     {
-        // SHOW EXTENSIONS with a current database goes on the session connection, so it reads that
-        // database too (see RunsWithoutDatabase). IsQueryable takes it then.
+        // SHOW EXTENSIONS and SHOW GRANTS FOR PUBLIC with a current database go on the session connection,
+        // so they read that database too (see RunsWithoutDatabase). IsQueryable takes them then.
         if (RunsWithoutDatabase(sql, ConnectionString))
             await ExecuteQuery(await OpenEndpointConnectionAsync(), sql, vertical, token);
         else if (IsQueryable(sql))
             await ExecuteQuery(Connection, sql, vertical, token);
         // The server runs a statement for the whole server (a database, a user, a grant, a cluster
         // setting, a cancel) outside every transaction, and ignores transaction IDs that come with it.
-        // So none go with it.
-        else if (IsServerLevelDDL(sql))
+        // So none go with it. A GRANT on a function goes with the DDL below (see RunsOnEndpoint).
+        else if (RunsOnEndpoint(sql, ConnectionString))
             await ExecuteDDL(await OpenEndpointConnectionAsync(), sql, transaction: null, token);
         // DDL in the database goes in the open transaction, so the server decides whether it can run
         // there. TRUNCATE cannot: the client refuses it with CADB0538, and the server refuses it too. Sent

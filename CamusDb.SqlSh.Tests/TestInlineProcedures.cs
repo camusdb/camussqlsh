@@ -194,6 +194,9 @@ public sealed class TestInlineProcedures
     [TestCase("Only a superuser or the owner may drop function 'shop.privilege'", "A GRANT cannot give this right. Run the statement as the owner or a superuser.")]
     [TestCase("CALL of procedure 'p2' requires a superuser, because an extension defines it", "A GRANT cannot give this right. Run the statement as a superuser.")]
     [TestCase("Loaded extensions require a superuser", "A GRANT cannot give this right. Run the statement as a superuser.")]
+    [TestCase("Only a superuser or the owner may grant or revoke EXECUTE on function 'shop.f'", "A GRANT cannot give this right. Run the statement as the owner or a superuser.")]
+    [TestCase("Missing EXECUTE privilege on procedure 'shop.p1' for user 'app'", "Grant it with GRANT EXECUTE ON PROCEDURE shop.p1 TO app, as its owner or a superuser.")]
+    [TestCase("Missing EXECUTE privilege on extension 'shop.geo' for user 'app': it defines function 'distance'", "Grant it with GRANT EXECUTE ON EXTENSION shop.geo TO app, as a superuser.")]
     public void TestPrivilegeHint(string message, string hint)
     {
         string[] lines = ErrorLines("call p1()", "CADB0517", message);

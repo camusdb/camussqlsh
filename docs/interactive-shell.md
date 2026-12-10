@@ -216,6 +216,9 @@ The shell tracks the transaction that `begin` (or `start transaction`) opens:
 - A statement for the whole server runs outside the transaction, and `rollback` does not undo it.
   These statements are `CREATE`, `DROP` and `RENAME DATABASE`, the user and grant statements, the
   cluster settings and `CANCEL QUERY`.
+- `GRANT` and `REVOKE EXECUTE ON EXTENSION`, `FUNCTION` or `PROCEDURE` are different from the other
+  grants. They go to the current database, in the open transaction. The server makes a change for
+  `PUBLIC` part of the transaction, and commits a grant to a user at once.
 - The exit commands do not work while a transaction is open. Run `commit` or `rollback` first.
 - If a statement in the transaction fails, the shell rolls back the transaction and forgets it. If
   `commit` or `rollback` fails, the shell forgets the transaction.

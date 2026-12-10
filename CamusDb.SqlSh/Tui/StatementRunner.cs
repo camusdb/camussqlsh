@@ -195,7 +195,8 @@ internal sealed class StatementRunner
         Stopwatch stopwatch = Stopwatch.StartNew();
         CamusConnection connection = _session.Connection;
 
-        // SHOW EXTENSIONS with a current database goes on the session connection (mirrors ShellSession).
+        // SHOW EXTENSIONS and SHOW GRANTS FOR PUBLIC with a current database go on the session connection
+        // (mirrors ShellSession).
         if (RunsWithoutDatabase(sql, _session.ConnectionString))
         {
             await using CamusConnection sys = await _session.OpenEndpointAsync();
@@ -206,8 +207,9 @@ internal sealed class StatementRunner
             log.Add(await QueryAsync(results, connection, sql, log, token));
         }
         // The server runs a statement for the whole server outside every transaction, and ignores
-        // transaction IDs that come with it (mirrors ShellSession).
-        else if (IsServerLevelDDL(sql))
+        // transaction IDs that come with it. A GRANT on a function goes with the DDL below (mirrors
+        // ShellSession).
+        else if (RunsOnEndpoint(sql, _session.ConnectionString))
         {
             await using CamusConnection sys = await _session.OpenEndpointAsync();
             (int affected, string? warning) = await DdlAsync(sys, sql, transaction: null, log, token);
