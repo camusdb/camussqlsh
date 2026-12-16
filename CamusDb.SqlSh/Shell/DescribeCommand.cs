@@ -199,6 +199,131 @@ internal static class DescribeCommand
         ResultWriter.WriteRowsInSet(rows.Count, stopwatch.Elapsed);
     }
 
+    // `\de [pattern]` and `\de+ [pattern]`: the schema editions of the current database, the newest first.
+    // SHOW EDITIONS has 15 columns, which is too wide for a terminal, so the list keeps the ones that a
+    // deploy needs: the state, the deadline and the number of statements that each edition got. A column for
+    // a problem shows only when an edition has that problem. The verbose form adds the times, and the changes
+    // of each edition whose migration is live.
+    internal static async Task ListEditionsAsync(CamusConnection connection, bool verbose, string? pattern)
+    {
+        Stopwatch stopwatch = Stopwatch.StartNew();
+        Regex? filter = pattern is null ? null : ToRegex(pattern);
+
+        List<Dictionary<string, ColumnValue>> rows = (await QueryAsync(connection, "show editions"))
+            .Where(row => filter is null || filter.IsMatch(Text(row, "name") ?? ""))
+            .ToList();
+
+        if (rows.Count == 0)
+        {
+            AnsiConsole.MarkupLine(pattern is null
+                ? "Did not find any editions.\n"
+                : $"Did not find any editions named \"{Markup.Escape(pattern)}\".\n");
+            return;
+        }
+
+        List<(string Title, Func<Dictionary<string, ColumnValue>, string> Cell)> columns =
+        [
+            ("Name", row => Text(row, "name") ?? ""),
+            ("State", row => Text(row, "state") ?? ""),
+            ("Parent", row => Text(row, "parent") ?? ""),
+            ("Deadline", row => ShortTime(Text(row, "deadline"))),
+            ("Requests", row => Text(row, "requests") ?? ""),
+            ("Unnamed requests", row => Text(row, "unnamed_requests") ?? ""),
+        ];
+
+        (string Title, Func<Dictionary<string, ColumnValue>, string> Cell)[] problems =
+        [
+            // The deadline passed, so the server refuses the requests of the previous edition.
+            ("Previous edition closed", row => ShortTime(Text(row, "previous_refused_at"))),
+            // A completion or a rollback stopped. The same statement continues it.
+            ("Error", row => Text(row, "last_error") ?? ""),
+            // The counts do not include the nodes that did not answer.
+            ("Unanswered nodes", row => Text(row, "unanswered_nodes") is { } nodes and not "0" ? nodes : ""),
+        ];
+
+        columns.AddRange(problems.Where(problem => rows.Any(row => problem.Cell(row).Length > 0)));
+
+        Table table = StartTable("List of editions (times in UTC)");
+
+        foreach ((string title, _) in columns)
+            table.AddColumn(title);
+
+        foreach (Dictionary<string, ColumnValue> row in rows)
+            table.AddRow(columns.Select(c => Markup.Escape(c.Cell(row))).ToArray());
+
+        AnsiConsole.Write(table);
+
+        if (verbose)
+        {
+            foreach (Dictionary<string, ColumnValue> row in rows)
+            {
+                string name = Text(row, "name") ?? "";
+
+                // As lines and not as columns: three more times make the table too wide for a terminal.
+                AnsiConsole.MarkupLine("[bold]Edition \"{0}\":[/]", Markup.Escape(name));
+                WriteTime("State since", Text(row, "state_changed_at"));
+                WriteTime("Last request", Text(row, "last_request_at"));
+                WriteTime("Last unnamed request", Text(row, "last_unnamed_request_at"));
+
+                if (Text(row, "state") is "Active" or "Completing" or "RollingBack")
+                    await WriteEditionChangesAsync(connection, name);
+            }
+        }
+
+        ResultWriter.WriteRowsInSet(rows.Count, stopwatch.Elapsed);
+    }
+
+    // The rows of SHOW EDITION '<name>', one line for each change.
+    private static async Task WriteEditionChangesAsync(CamusConnection connection, string edition)
+    {
+        // The name of an edition has only letters, digits and underscores.
+        List<Dictionary<string, ColumnValue>> changes = await QueryAsync(connection, $"show edition '{edition}'");
+
+        if (changes.Count == 0)
+            return;
+
+        AnsiConsole.WriteLine("    Changes:");
+
+        foreach (Dictionary<string, ColumnValue> change in changes)
+            AnsiConsole.WriteLine("      " + EditionChange(
+                Text(change, "kind") ?? "",
+                Text(change, "object") ?? "",
+                Text(change, "name") ?? "",
+                Text(change, "previous_name"),
+                Text(change, "detail")));
+    }
+
+    private static void WriteTime(string label, string? time)
+    {
+        if (ShortTime(time) is { Length: > 0 } shown)
+            AnsiConsole.WriteLine($"    {label}: {shown}");
+    }
+
+    // One change of an edition, for example `renamed column orders.remark (was note)`. The object of a
+    // column or an index is its table, and the object of a relation is the relation itself. A dropped
+    // object has the same name in the two name columns, so `was` would tell nothing.
+    internal static string EditionChange(string kind, string relation, string name, string? previousName, string? detail)
+    {
+        bool part = kind.EndsWith("_column", StringComparison.Ordinal) ||
+                    kind.EndsWith("_index", StringComparison.Ordinal) ||
+                    kind == "column_expression";
+
+        string was = string.IsNullOrEmpty(previousName) || previousName == name ? "" : $" (was {previousName})";
+        string about = string.IsNullOrEmpty(detail) ? "" : $": {detail}";
+
+        return $"{kind.Replace('_', ' ')} {(part ? $"{relation}.{name}" : name)}{was}{about}";
+    }
+
+    // 2026-12-18T01:12:54.211Z as 2026-12-18 01:12:54. Empty for a null, and for the zero time that the
+    // server gives for the edition `base`, which no statement created.
+    internal static string ShortTime(string? time)
+    {
+        if (string.IsNullOrEmpty(time) || time.StartsWith("1970-01-01T00:00:00", StringComparison.Ordinal))
+            return "";
+
+        return time.Length > 19 && time[10] == 'T' ? $"{time[..10]} {time[11..19]}" : time;
+    }
+
     private static bool IsUnloading(Dictionary<string, ColumnValue> row)
     {
         return string.Equals(Text(row, "state"), "unloading", StringComparison.OrdinalIgnoreCase);

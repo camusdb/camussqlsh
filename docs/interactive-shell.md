@@ -9,12 +9,13 @@ The shell runs these commands itself. All other text goes to the server as SQL.
 
 | Command | Action |
 | --- | --- |
-| `use <database>` | Make `<database>` the current database. |
+| `use <database>[@<edition>]` | Make `<database>` the current database. See [Switching databases](#switching-databases). |
 | `source <file> [--force]` | Run a file of statements. See [Scripting](scripting.md#script-files). |
 | `\d [name]`, `\d+ [name]` | List the relations, or describe one. See [Describing objects](#describing-objects). |
 | `\dt`, `\dv`, `\dm`, `\ds`, `\di [pattern]` | List the tables, views, materialized views, sequences or indexes. |
 | `\df [pattern]`, `\df+ [pattern]` | List the inline functions. See [Inline functions, procedures and triggers](#inline-functions-procedures-and-triggers). |
 | `\dp [pattern]`, `\dp+ [pattern]` | List the procedures that `CALL` can run. See [Inline functions, procedures and triggers](#inline-functions-procedures-and-triggers). |
+| `\de [pattern]`, `\de+ [pattern]` | List the schema editions. See [Schema editions](#schema-editions). |
 | `\l` | List the databases. This is the same as `show databases`. |
 | `show prepared [sql]`, `\prepared` | Show the statements that the driver keeps prepared. |
 | `\plan [flow\|table]` | Set how `EXPLAIN` shows a plan. See [Query plans](output.md#query-plans-explain). |
@@ -24,13 +25,15 @@ The shell runs these commands itself. All other text goes to the server as SQL.
 | `help`, `\h`, `\?`, `?`, `/help` | List the shell commands. |
 | `exit`, `quit`, `\q`, `/quit`, `/exit` | Leave the shell. |
 
-A `/` prefix is the same as `\` for `\d`, `\df`, `\dp`, `\l`, `\plan` and `\export`.
+A `/` prefix is the same as `\` for `\d`, `\df`, `\dp`, `\de`, `\l`, `\plan` and `\export`.
 
 ## Switching databases
 
 ```sql
 use northwind;
 use `order details`;
+use northwind@v2;
+use `order details`@v2;
 ```
 
 `use` opens the connection again with the new database. Quote a name that is a keyword or that
@@ -48,6 +51,26 @@ CamusException (CADB0010): Database 'nowhere' does not exist
 In a script, the script stops at the line of the `use`, with exit status `1`. The shell checks the
 database with `SHOW DATABASE`. If you cannot read the database, the check cannot tell, and the shell
 switches to it.
+
+`<database>@<edition>` selects a [schema edition](#schema-editions). `use` also fails for an edition that
+does not exist or that is retired (`CADB0853`). When the deadline of a migration closed the previous
+edition (`CADB0858`), `use` works, because `\de` still works there.
+
+### Database aliases
+
+An alias is an old name that keeps working after a rename. Thus you can rename a database before you
+change its clients:
+
+```sql
+rename database shop to store with (alias = true, deadline = '7 days');
+show database aliases;
+alter database store drop alias shop;
+```
+
+- `use shop` and `-c "…;Database=shop"` work with the alias. The shell then shows the alias as the
+  current database, and `show database` shows the real name.
+- These three statements need no current database. They run outside an open transaction.
+- `show tables from <database>` and `show statement stats` also need no current database.
 
 ## Describing objects
 
@@ -214,8 +237,9 @@ The shell tracks the transaction that `begin` (or `start transaction`) opens:
   run in a transaction. `TRUNCATE` cannot, because a `ROLLBACK` cannot undo it: it fails with
   `CADB0538`.
 - A statement for the whole server runs outside the transaction, and `rollback` does not undo it.
-  These statements are `CREATE`, `DROP` and `RENAME DATABASE`, the user and grant statements, the
-  cluster settings and `CANCEL QUERY`.
+  These statements are `CREATE`, `ALTER`, `DROP` and `RENAME DATABASE`, the user and grant statements, the
+  cluster settings and `CANCEL QUERY`. `ALTER DATABASE` includes the statements that complete and roll
+  back a [schema edition](#schema-editions).
 - `GRANT` and `REVOKE EXECUTE ON EXTENSION`, `FUNCTION` or `PROCEDURE` are different from the other
   grants. They go to the current database, in the open transaction. The server makes a change for
   `PUBLIC` part of the transaction, and commits a grant to a user at once.
@@ -268,6 +292,72 @@ After `commit` or `rollback` of a transaction with a schema statement, the shell
 again.
 
 See [Transactions](https://camusdb.github.io/docs/sql-transactions/) for the server side.
+
+## Schema editions
+
+A schema edition is a named version of the schema of a database. With editions, the old clients use
+the old names and the new clients use the new names, at the same time and on the same rows. This needs
+a server newer than CamusDB 0.19.1. See
+[Schema editions](https://github.com/camusdb/camusdb/blob/main/docs/schema-editions.md) for the rules
+of the server.
+
+1. Start a transaction, and make `begin edition` its first schema statement. The `commit` publishes the
+   edition.
+
+   ```sql
+   begin;
+   begin edition 'v2' with (deadline = '2 days');
+   alter table orders rename to customer_orders;
+   alter table customer_orders alter column total type int64
+     using (cast(total * 100 as int64))
+     down using (cast(total as float64) / 100);
+   commit;
+   ```
+
+2. Read both editions. `use shop@v2` selects the new edition, and `use shop` the edition that the
+   clients with no edition get.
+3. Move the clients to `Database=shop@v2`. `\de` shows how many statements each edition got.
+4. End the migration. Each of these statements names its database, so it needs no current database:
+
+   ```sql
+   alter database shop complete edition 'v2';   -- remove the previous edition; you cannot undo this
+   alter database shop rollback edition 'v2';   -- or go back to the previous edition
+   alter database shop alter edition 'v2' set (deadline = '6 hours');
+   ```
+
+`\de` lists the editions of the current database:
+
+```text
+camus> \de
+List of editions (times in UTC)
+┌──────┬─────────┬────────┬─────────────────────┬──────────┬──────────────────┐
+│ Name │ State   │ Parent │ Deadline            │ Requests │ Unnamed requests │
+├──────┼─────────┼────────┼─────────────────────┼──────────┼──────────────────┤
+│ v2   │ Active  │ base   │ 2026-12-18 01:12:54 │ 3        │ 6                │
+│ base │ Current │        │                     │ 2        │ 0                │
+└──────┴─────────┴────────┴─────────────────────┴──────────┴──────────────────┘
+```
+
+- `Requests` counts the statements that named the edition. `Unnamed requests` counts the statements
+  that named no edition.
+- Three more columns show only when an edition has a problem: `Previous edition closed` (the deadline
+  passed), `Error` (a completion or a rollback stopped) and `Unanswered nodes` (the counts are not
+  complete).
+- `\de+` adds the times of the last use, and the changes of a live migration.
+- For all the columns, use `show editions\G` and `show edition 'v2'`. In psql, `\de` is a different
+  command, which lists foreign tables.
+
+Notes:
+
+- The server refuses `complete edition` with `CADB0859` when a client used the previous edition a short
+  time ago. The statements of the shell count too. Run `use shop@v2`, wait, then complete the edition
+  again. `force` at the end of the statement skips the check.
+- If a statement of the block fails, the shell rolls back the transaction, and the server publishes
+  nothing.
+- An `alter table … using` computes a value for each stored row, so it can take a long time. For this
+  statement, for `complete edition`, for `rollback edition` and for `analyze`, the shell waits up to one
+  hour. For other statements, the limit is 60 seconds.
+- `rollback edition` shows a warning that names the objects that it dropped.
 
 ## Prepared statements
 
@@ -378,8 +468,8 @@ drop index users.⇥             -- "users.by_email", …
 ```
 
 The shell loads table, view, sequence, inline function, inline procedure and trigger names at start,
-after `use`, and after a statement that changes the schema. A dropped function stays colored until the shell
-starts again. It loads the indexes of a table at the first `Tab` that needs them. If that
+after `use`, and after a statement that changes the schema or ends an edition migration. A dropped
+function stays colored until the shell starts again. It loads the indexes of a table at the first `Tab` that needs them. If that
 load is slow, that `Tab` completes nothing, and the next one uses the loaded names.
 
 The names of C# extensions (functions, procedures, trigger types) load one time, at start, with

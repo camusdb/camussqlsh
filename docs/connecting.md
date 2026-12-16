@@ -15,6 +15,10 @@ Connected to http://localhost:5096 over gRPC, database: northwind
 
 Without a database name, use `use <database>` to select one.
 
+The name can select a [schema edition](interactive-shell.md#schema-editions), as in
+`camus-cli northwind@v2` or `Database=northwind@v2`. It can also be a
+[database alias](interactive-shell.md#database-aliases).
+
 ## Connection string
 
 - `Endpoint` is necessary. It can be a comma-separated list of nodes. See

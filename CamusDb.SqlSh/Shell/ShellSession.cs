@@ -163,6 +163,13 @@ internal sealed class ShellSession
             return;
         }
 
+        // `\de` lists the schema editions of the current database.
+        if (IsDescribeEditionsCommand(sql, out bool editionsVerbose, out string? editionsPattern))
+        {
+            await DescribeCommand.ListEditionsAsync(Connection, editionsVerbose, editionsPattern);
+            return;
+        }
+
         // The shell commands above only read, or check their own work. Each SQL statement is checked
         // here, before it goes to the server.
         if (ReadOnly)
@@ -402,7 +409,7 @@ internal sealed class ShellSession
     {
         await using CamusCommand cmd = Connection.CreateCamusCommand(sql);
 
-        cmd.CommandTimeout = 60;
+        cmd.CommandTimeout = TimeoutSeconds(sql);
         cmd.Transaction = Transaction;
 
         Stopwatch stopwatch = Stopwatch.StartNew();
@@ -495,7 +502,7 @@ internal sealed class ShellSession
     {
         await using CamusCommand cmd = connection.CreateSelectCommand(sql);
 
-        cmd.CommandTimeout = 60;
+        cmd.CommandTimeout = TimeoutSeconds(sql);
         cmd.Transaction = Transaction;
 
         Stopwatch stopwatch = Stopwatch.StartNew();
@@ -523,7 +530,7 @@ internal sealed class ShellSession
     {
         await using CamusCommand cmd = Connection.CreateCamusCommand(sql);
 
-        cmd.CommandTimeout = 60;
+        cmd.CommandTimeout = TimeoutSeconds(sql);
         cmd.Transaction = Transaction;
 
         Stopwatch stopwatch = Stopwatch.StartNew();
@@ -543,7 +550,7 @@ internal sealed class ShellSession
     {
         using CamusCommand cmd = connection.CreateCamusCommand(sql);
 
-        cmd.CommandTimeout = 60;
+        cmd.CommandTimeout = TimeoutSeconds(sql);
         cmd.Transaction = transaction;
 
         Stopwatch stopwatch = Stopwatch.StartNew();

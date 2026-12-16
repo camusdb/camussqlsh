@@ -50,6 +50,7 @@ query that writes in a way that its first word does not show:
   locks. A plain `EXPLAIN` of a locking read takes no lock, so it runs.
 - A call of `nextval` or `setval`, which moves a sequence.
 - `ANALYZE <table>`, which stores new statistics.
+- `BEGIN EDITION`, which starts a change of the schema.
 
 ```text
 camus> delete from users where id = 1;

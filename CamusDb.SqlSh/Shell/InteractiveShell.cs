@@ -124,7 +124,8 @@ internal sealed class InteractiveShell
 
                 await session.ExecuteSql(executableSql, fromPrompt: true);
 
-                if (session.Completion is not null && ChangesTableSet(executableSql) && HasDatabase(session.ConnectionString))
+                // The end of an edition migration changes the names that the current database answers to.
+                if (session.Completion is not null && (ChangesTableSet(executableSql) || IsEditionLifecycle(executableSql)) && HasDatabase(session.ConnectionString))
                     await session.RefreshDatabaseVocabularyAsync();
                 else if (session.Completion is not null && ChangesIndexSet(executableSql))
                     session.Completion.InvalidateIndexes();

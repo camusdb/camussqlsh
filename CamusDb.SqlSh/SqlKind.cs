@@ -20,15 +20,16 @@ internal static class SqlKind
 {
     // Recognizes `use <database>`, with the name bare, `backticked`, or "quoted". A backtick-quoted
     // name is how a database whose name is a keyword or carries spaces is written, and doubled
-    // backticks inside it are a literal one.
+    // backticks inside it are a literal one. The name can select a schema edition, as in shop@v2. The
+    // edition goes inside the quotes or after them: `order details@v2` and `order details`@v2 are the same.
     internal static bool IsUseDatabase(string sql, out string database)
     {
         Match match = Regex.Match(
             sql.Trim(),
-            """^use\s+(?:`(?<name>(?:``|[^`])+)`|"(?<name>[^"]+)"|(?<name>[^\s;`"]+))\s*;?$""",
+            """^use\s+(?:(?:`(?<name>(?:``|[^`])+)`|"(?<name>[^"]+)")(?<edition>@\w+)?|(?<name>[^\s;`"]+))\s*;?$""",
             RegexOptions.IgnoreCase);
     
-        database = match.Success ? match.Groups["name"].Value.Replace("``", "`") : string.Empty;
+        database = match.Success ? match.Groups["name"].Value.Replace("``", "`") + match.Groups["edition"].Value : string.Empty;
         return match.Success && database.Length > 0;
     }
 
@@ -361,7 +362,7 @@ internal static class SqlKind
     // database from SHOW FUNCTIONS. `\df+` adds the compile state and the source of each function.
     internal static bool IsDescribeFunctionsCommand(string sql, out bool verbose, out string? pattern)
     {
-        return IsDescribeRoutinesCommand(sql, "df", out verbose, out pattern);
+        return IsDescribeListCommand(sql, "df", out verbose, out pattern);
     }
 
     // `\dp [pattern]` (or `/dp`), which lists the procedures that CALL can run in the current database,
@@ -369,10 +370,18 @@ internal static class SqlKind
     // psql, `\dp` lists the privileges of the tables.
     internal static bool IsDescribeProceduresCommand(string sql, out bool verbose, out string? pattern)
     {
-        return IsDescribeRoutinesCommand(sql, "dp", out verbose, out pattern);
+        return IsDescribeListCommand(sql, "dp", out verbose, out pattern);
     }
 
-    private static bool IsDescribeRoutinesCommand(string sql, string name, out bool verbose, out string? pattern)
+    // `\de [pattern]` (or `/de`), which lists the schema editions of the current database, from SHOW
+    // EDITIONS. `\de+` adds the times of use and the changes of the live migration. In psql, `\de` lists
+    // the foreign tables.
+    internal static bool IsDescribeEditionsCommand(string sql, out bool verbose, out string? pattern)
+    {
+        return IsDescribeListCommand(sql, "de", out verbose, out pattern);
+    }
+
+    private static bool IsDescribeListCommand(string sql, string name, out bool verbose, out string? pattern)
     {
         Match match = Regex.Match(
             sql.Trim().TrimEnd(';').Trim(),
@@ -457,10 +466,54 @@ internal static class SqlKind
 
     // BEGIN and START TRANSACTION, with or without modes. The words are matched as words, so a
     // statement such as `startup …` is not a BEGIN. BeginStatement reads the modes, and gives an error
-    // for a START that TRANSACTION does not follow.
+    // for a START that TRANSACTION does not follow. BEGIN EDITION opens no transaction.
     internal static bool IsBeginTx(string sql)
     {
-        return StartsWithWords(sql, "begin") || StartsWithWords(sql, "start");
+        return (StartsWithWords(sql, "begin") && !IsBeginEdition(sql)) || StartsWithWords(sql, "start");
+    }
+
+    // BEGIN EDITION '<name>' [WITH (DEADLINE = '<duration>')], the first schema statement of an edition
+    // block. It runs inside the transaction that a BEGIN before it opened, and the server publishes the
+    // edition at the COMMIT. EDITION is a plain identifier to the parser, so the prefix is matched by
+    // words. Taken as a BEGIN, the statement did not reach the server, and the statements after it
+    // changed the schema with no edition to keep the old names.
+    internal static bool IsBeginEdition(string sql)
+    {
+        return StartsWithWords(sql, "begin", "edition");
+    }
+
+    private static readonly Regex EditionLifecycle = new(
+        """^\s*alter\s+database\s+(?:`(?:``|[^`])+`|[^\s`;]+)\s+(?:complete|rollback|alter)\s+edition\b""",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    // ALTER DATABASE <db> COMPLETE EDITION, ROLLBACK EDITION and ALTER EDITION … SET (DEADLINE = …). They
+    // name their database, so they run as database DDL (see IsDatabaseDDL). Unlike the other database DDL,
+    // each one changes which relation names a request with no edition finds.
+    internal static bool IsEditionLifecycle(string sql)
+    {
+        return EditionLifecycle.IsMatch(sql);
+    }
+
+    // The seconds that the shell waits for a statement.
+    internal const int StatementTimeoutSeconds = 60;
+
+    // The seconds for a statement whose time grows with the size of a table.
+    internal const int LongStatementTimeoutSeconds = 3600;
+
+    // The time limit of a statement. Three kinds of statement get the long one:
+    // - ALTER TABLE … USING in an edition block, which computes the new column of each stored row;
+    // - COMPLETE EDITION and ROLLBACK EDITION, which return after their last step. A REST call that ends
+    //   early stops the job in the middle;
+    // - ANALYZE, which reads the whole table.
+    // A USING that is not the clause, for example in a string, only makes the limit longer.
+    internal static int TimeoutSeconds(string sql)
+    {
+        bool scansTable =
+            StartsWithWords(sql, "analyze") ||
+            IsEditionLifecycle(sql) ||
+            (StartsWithWords(sql, "alter", "table") && Regex.IsMatch(sql, @"\busing\b", RegexOptions.IgnoreCase));
+
+        return scansTable ? LongStatementTimeoutSeconds : StatementTimeoutSeconds;
     }
 
     internal static bool IsCommitTx(string sql)
@@ -541,6 +594,16 @@ internal static class SqlKind
                // prefix is matched by words: the single-space StartsWith spelling would miss
                // `SHOW  SLOW QUERIES` and send it down the needs-a-database path.
                StartsWithWords(trimmedSql, "show", "slow", "queries") ||
+               // The node's per-statement counters. Each row names its database, but the statement reads
+               // none. STATEMENT and STATS are plain identifiers to the parser.
+               StartsWithWords(trimmedSql, "show", "statement", "stats") ||
+               // The old names of renamed databases, which are in the registry of the server. SHOW DATABASE
+               // alone describes the current database, so ALIASES decides.
+               StartsWithWords(trimmedSql, "show", "database", "aliases") ||
+               // SHOW TABLES FROM <db> and IN <db> name their own database. SHOW TABLES alone lists the
+               // current one.
+               StartsWithWords(trimmedSql, "show", "tables", "from") ||
+               StartsWithWords(trimmedSql, "show", "tables", "in") ||
                // The statements and client connections this node, or every node of the cluster, serves
                // now. They read the node's own activity lists, not a database, so they run on the
                // endpoint connection. QUERIES and CONNECTIONS are plain identifiers to the parser, so
@@ -842,6 +905,7 @@ internal static class SqlKind
                // keyword of TRUNCATE TABLE <table> is optional.
                trimmedSql.StartsWith("truncate ", StringComparison.InvariantCultureIgnoreCase) ||
                trimmedSql.StartsWith("alter table ", StringComparison.InvariantCultureIgnoreCase) ||
+               IsBeginEdition(trimmedSql) ||
                IsTriggerDDL(trimmedSql) ||
                IsFunctionDDL(trimmedSql) ||
                IsProcedureDDL(trimmedSql);

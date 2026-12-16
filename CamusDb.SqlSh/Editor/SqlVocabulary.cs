@@ -395,6 +395,30 @@ internal static class SqlVocabulary
         // stay usable as names.
         "procedure",
         "procedures",
+        // Schema editions: BEGIN EDITION '<name>' [WITH (DEADLINE = '<duration>')], ALTER DATABASE <db>
+        // COMPLETE EDITION '<name>' [FORCE], ROLLBACK EDITION '<name>' and ALTER EDITION '<name>' SET
+        // (DEADLINE = …), SHOW EDITIONS and SHOW EDITION '<name>'. In an edition block, ALTER COLUMN <c>
+        // TYPE <type> USING (…) DOWN USING (…) changes a column. All of these words are plain identifiers
+        // to the parser and stay usable as names. USING, FORCE and the other words are listed above.
+        "edition",
+        "editions",
+        "deadline",
+        "complete",
+        "type",
+        "down",
+        // Database aliases: RENAME DATABASE <old> TO <new> WITH (ALIAS = true [, DEADLINE = '…']), ALTER
+        // DATABASE <db> DROP ALIAS <old> and SHOW DATABASE ALIASES. Both are plain identifiers.
+        "alias",
+        "aliases",
+        // GRANT MONITOR ON *.* TO <user> and GRANT EXECUTE ON FUNCTION <name> TO <user> | PUBLIC. The three
+        // words are plain identifiers to the parser.
+        "monitor",
+        "execute",
+        "public",
+        // TRIM([BOTH | LEADING | TRAILING] [<characters>] FROM <text>). All three are plain identifiers.
+        "both",
+        "leading",
+        "trailing",
     ];
 
     internal static readonly string[] Functions = [
@@ -700,6 +724,8 @@ internal static class SqlVocabulary
         "\\dm",
         "\\ds",
         "\\di",
+        "\\de",
+        "/de",
         "\\df",
         "/df",
         "\\dp",

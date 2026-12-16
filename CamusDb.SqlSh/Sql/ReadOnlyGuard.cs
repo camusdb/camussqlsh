@@ -15,8 +15,9 @@
 //
 // The check is an allowlist. A statement runs only when its first word starts a statement that reads:
 // SELECT, a WITH query, EXPLAIN, SHOW, DESCRIBE, the transaction statements and SET TRANSACTION. The
-// check refuses each other statement, also one that a newer server adds. It also refuses a query that
+// check refuses each other statement, also one that a newer server adds. It also refuses a statement that
 // writes in a way that its first word does not show:
+// - BEGIN EDITION, which is a schema statement;
 // - a WITH clause in front of INSERT, UPSERT, UPDATE or DELETE;
 // - a locking read (FOR UPDATE, FOR NO KEY UPDATE, FOR SHARE, FOR KEY SHARE), which takes row locks.
 //   PostgreSQL refuses it in a read-only transaction too. A plain EXPLAIN takes no lock, so it can show
@@ -65,6 +66,8 @@ internal static class ReadOnlyGuard
             "select" or "with" => QueryRefusal(tokens, first, checkLocks: true),
             "explain" => QueryRefusal(tokens, first, checkLocks: ExplainRuns(tokens, first)),
             "show" or "desc" or "describe" or "use" => null,
+            "begin" when first + 1 < tokens.Count && tokens[first + 1].IsWord("edition") =>
+                "BEGIN EDITION starts a change of the schema.",
             "begin" or "start" or "commit" or "rollback" => null,
             "set" when first + 1 < tokens.Count && tokens[first + 1].IsWord("transaction") => null,
             "analyze" => "ANALYZE stores new statistics for the table.",

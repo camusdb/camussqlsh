@@ -98,6 +98,16 @@ internal static class ErrorReporter
                 WriteRaiseSettingHint(ex.Message);
                 break;
 
+            // The request, or the statement, names an edition that does not exist or takes no requests.
+            case "CADB0853":
+                WriteEditionListHint(ex.Message);
+                break;
+
+            // COMPLETE EDITION found recent use of the previous edition.
+            case "CADB0859":
+                WriteEditionInUseHint(ex.Message);
+                break;
+
             // An inline function, procedure or trigger body that does not compile, or that uses a
             // refused type or member. Each finding names a line and a column of the body, not of
             // the statement.
@@ -124,6 +134,13 @@ internal static class ErrorReporter
             string granter = execute.Groups["kind"].Value == "extension" ? "a superuser" : "its owner or a superuser";
 
             AnsiConsole.MarkupLine($"[grey58]Grant it with[/] [cyan]{Markup.Escape(grant)}[/][grey58], as {granter}.[/]");
+            return;
+        }
+
+        // "The slow query log requires a superuser or the MONITOR privilege". MONITOR is valid on *.* only.
+        if (message.Contains("the MONITOR privilege", StringComparison.Ordinal))
+        {
+            AnsiConsole.MarkupLine("[grey58]Grant it with[/] [cyan]GRANT MONITOR ON *.* TO <user>[/][grey58], as a superuser.[/]");
             return;
         }
 
@@ -163,6 +180,29 @@ internal static class ErrorReporter
         }
     }
 
+    // The database in "Edition 'v9' does not exist in database 'shop'; the current edition is 'v2'" and in
+    // "Edition 'v1' of database 'shop' is Retired since … and takes no requests".
+    private static readonly Regex EditionDatabase = new("(?:in|of) database '(?<name>[^']+)'", RegexOptions.CultureInvariant);
+
+    // SHOW EDITIONS does not work on an edition that takes no requests, so the hint gives the name of the
+    // database alone.
+    private static void WriteEditionListHint(string message)
+    {
+        if (EditionDatabase.Match(message) is { Success: true } match)
+            AnsiConsole.MarkupLine($"[grey58]To see the editions of the database, run[/] [cyan]use {Markup.Escape(match.Groups["name"].Value)}[/][grey58], then[/] [cyan]\\de[/][grey58].[/]");
+    }
+
+    // The new edition in "Move them to edition 'v2' (shop@v2), or run …".
+    private static readonly Regex EditionToUse = new(@"\((?<name>[^()\s]+@\w+)\)", RegexOptions.CultureInvariant);
+
+    // The server tells who must move to the new edition. It cannot know that the client to move is this
+    // shell, whose statements count as use of the previous edition too.
+    private static void WriteEditionInUseHint(string message)
+    {
+        if (EditionToUse.Match(message) is { Success: true } match)
+            AnsiConsole.MarkupLine($"[grey58]The statements of this shell count too, also the ones that load the names for Tab. Run[/] [cyan]use {Markup.Escape(match.Groups["name"].Value)}[/][grey58], wait for the time in the message, then complete the edition again.[/]");
+    }
+
     // The setting in the message, as in "... made more than 5000000 rows (max_table_function_rows)."
     private static readonly Regex LimitSetting = new(@"\((?<name>max_[a-z_]+)\)", RegexOptions.CultureInvariant);
 
@@ -193,7 +233,12 @@ internal static class ErrorReporter
                 break;
 
             case "CADB0518":
-                AnsiConsole.MarkupLine("[grey58]Too many login attempts for this account; the server rate-limits logins per minute. Wait and retry.[/]");
+                // The server gives the time until a login can succeed, but only for a rate limit. Without it,
+                // the server was busy with other logins.
+                string wait = ex is CamusException { RetryAfter: { } retryAfter }
+                    ? $"Wait {Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))} s and retry."
+                    : "Wait and retry.";
+                AnsiConsole.MarkupLine($"[grey58]Too many login attempts for this account; the server rate-limits logins per minute. {wait}[/]");
                 break;
 
             // Both ends raise this code. The driver refuses before the password leaves this process;

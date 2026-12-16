@@ -94,6 +94,12 @@ internal static class ConnectionHelper
     // The server's code for a database that does not exist.
     internal const string DatabaseDoesNotExist = "CADB0010";
 
+    // The server's code for an edition that does not exist or takes no requests, as in shop@v9.
+    private const string EditionNotSelectable = "CADB0853";
+
+    // The server's code for a statement or a name that it cannot read, as in shop@ or shop@v2@v3.
+    private const string InvalidInput = "CADB0400";
+
     // Opens a connection to the database of `connectionString` for `use`, and checks that the database
     // exists. The ping of OpenAsync checks the node only. So without this check, `use nowhere` printed
     // "Database changed", and the next statement failed with CADB0010.
@@ -108,9 +114,11 @@ internal static class ConnectionHelper
 
     // Runs SHOW DATABASE on the database of the connection, as the EF Core provider of CamusDB does. The
     // server opens the database first, so a database that does not exist fails with CADB0010, and that
-    // error goes to the caller. Each other failure lets the switch go on, as before this check: a missing
-    // SELECT privilege (CADB0517) means that the database exists, and a server without SHOW DATABASE
-    // must not stop `use`. The next statement then reports what is wrong.
+    // error goes to the caller. So does the error for an edition that the server cannot select. Each other
+    // failure lets the switch go on, as before this check: a missing SELECT privilege (CADB0517) means that
+    // the database exists, and a server without SHOW DATABASE must not stop `use`. A previous edition whose
+    // deadline passed (CADB0858) refuses the check too, but SHOW EDITIONS still works there, and the user
+    // can need it to set a new deadline. The next statement then reports what is wrong.
     internal static async Task EnsureDatabaseExistsAsync(CamusConnection connection)
     {
         try
@@ -123,9 +131,17 @@ internal static class ConnectionHelper
             {
             }
         }
-        catch (CamusException ex) when (ex.Code != DatabaseDoesNotExist)
+        catch (CamusException ex) when (!NamesNothing(ex.Code, connection.Database))
         {
         }
+    }
+
+    // Whether the error means that no database or edition has the name. CADB0400 is also the answer to a
+    // statement that the server does not know, so it counts only for a name with an edition.
+    private static bool NamesNothing(string code, string? database)
+    {
+        return code is DatabaseDoesNotExist or EditionNotSelectable ||
+               (code == InvalidInput && database?.Contains('@') == true);
     }
 
     /// <summary>

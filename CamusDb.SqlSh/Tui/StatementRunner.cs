@@ -216,8 +216,11 @@ internal sealed class StatementRunner
             log.Add(DdlOutcome(affected, stopwatch.Elapsed));
             AddWarning(log, warning);
 
+            // The end of an edition migration changes the relation names of the current database, and
             // CREATE, DROP and RENAME DATABASE change the database list in the catalog.
-            if (IsDatabaseDDL(sql))
+            if (IsEditionLifecycle(sql) && _session.HasDatabase)
+                await _catalog.RefreshAsync();
+            else if (IsDatabaseDDL(sql))
                 await _catalog.LoadAsync();
         }
         // DDL in the database goes in the open transaction, so the server decides whether it can run
@@ -301,7 +304,7 @@ internal sealed class StatementRunner
         else
         {
             await using CamusCommand cmd = connection.CreateCamusCommand(sql);
-            cmd.CommandTimeout = 60;
+            cmd.CommandTimeout = TimeoutSeconds(sql);
             cmd.Transaction = _session.Transaction;
 
             int affected = await EndpointFailover.RunAsync(
@@ -361,7 +364,7 @@ internal sealed class StatementRunner
         CamusConnection connection, string sql, CamusTransaction? transaction, RunLog log, CancellationToken token)
     {
         using CamusCommand cmd = connection.CreateCamusCommand(sql);
-        cmd.CommandTimeout = 60;
+        cmd.CommandTimeout = TimeoutSeconds(sql);
         cmd.Transaction = transaction;
 
         await EndpointFailover.RunAsync(connection, transaction, () => cmd.ExecuteDDLAsync(token), token, NoteRetry(log));
@@ -383,7 +386,7 @@ internal sealed class StatementRunner
         Stopwatch stopwatch = Stopwatch.StartNew();
 
         CamusCommand cmd = connection.CreateSelectCommand(sql);
-        cmd.CommandTimeout = 60;
+        cmd.CommandTimeout = TimeoutSeconds(sql);
         cmd.Transaction = _session.Transaction;
 
         // The client reads every row before ExecuteReaderAsync returns, so without the token ESC and
@@ -423,7 +426,7 @@ internal sealed class StatementRunner
         Stopwatch stopwatch = Stopwatch.StartNew();
 
         await using CamusCommand cmd = _session.Connection.CreateCamusCommand(sql);
-        cmd.CommandTimeout = 60;
+        cmd.CommandTimeout = TimeoutSeconds(sql);
         cmd.Transaction = _session.Transaction;
 
         CamusDataReader reader = await EndpointFailover.RunAsync(

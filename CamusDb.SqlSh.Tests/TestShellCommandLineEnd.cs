@@ -29,6 +29,8 @@ public sealed class TestShellCommandLineEnd
         "\\d+ src",
         "\\dtv src*",
         "/d src",
+        "\\de",
+        "/de+ v*",
         "\\df",
         "/df+ slug*",
         "\\dp",
