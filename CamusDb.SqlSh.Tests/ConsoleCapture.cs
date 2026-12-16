@@ -30,6 +30,9 @@ internal static class ConsoleCapture
             Ansi = AnsiSupport.No,
             ColorSystem = ColorSystemSupport.NoColors,
             Interactive = interactive,
+            // Spectre.Console turns ANSI on when it sees GITHUB_ACTIONS, also with AnsiSupport.No. The
+            // recorded text must be the same on each machine.
+            Enrichment = new ProfileEnrichment { UseDefaultEnrichers = false },
             Out = new AnsiConsoleOutput(recorder),
         });
         console.Profile.Width = 1000;
