@@ -49,7 +49,7 @@ internal sealed class ResultWriter
 
         while (await reader.ReadAsync())
         {
-            Dictionary<string, ColumnValue> current = ConnectionHelper.ReadCurrentRow(reader);
+            Dictionary<string, ColumnValue> current = ConnectionHelper.ReadDisplayRow(reader);
 
             if (vertical)
             {
