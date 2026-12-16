@@ -21,6 +21,8 @@ internal static class BackupReport
         AnsiConsole.MarkupLine("  [cyan]backup coordinated[/]                     take a cluster-wide consistent backup");
         AnsiConsole.MarkupLine("  [cyan]backup list[/]                            list the node's backup catalog");
         AnsiConsole.MarkupLine("  [cyan]backup chain <leaf-backup-id>[/]          resolve and validate a restore chain");
+        AnsiConsole.MarkupLine("  [cyan]backup restore <leaf-backup-id> to '<folder>' [[at '<time>']][/]");
+        AnsiConsole.MarkupLine("                                         write a chain to a new folder on the server; the time is UTC");
         AnsiConsole.MarkupLine("  [cyan]backup gc preview[/]                      report what retention would reclaim");
         AnsiConsole.MarkupLine("  [cyan]backup gc[/]                              run retention now\n");
     }
@@ -49,10 +51,7 @@ internal static class BackupReport
         if (info.ClusterSnapshotPhysical is > 0)
             fields.Add(("Snapshot HLC", $"{info.ClusterSnapshotNode}:{info.ClusterSnapshotPhysical}:{info.ClusterSnapshotCounter}"));
 
-        int nameWidth = fields.Max(f => f.Name.Length);
-
-        foreach ((string name, string value) in fields)
-            AnsiConsole.MarkupLine("[blue]{0}[/]: {1}", Markup.Escape(name.PadLeft(nameWidth)), Markup.Escape(value));
+        WriteFields(fields);
 
         // The call succeeded but cost a full image rather than an increment — worth saying out loud, since
         // the whole point of asking for an incremental was to avoid that.
@@ -66,6 +65,38 @@ internal static class BackupReport
         }
 
         AnsiConsole.MarkupLine("Backup OK ({0})\n", elapsed);
+    }
+
+    // A restore only writes files, so the report also says how to use them.
+    internal static void WriteRestore(string backupId, RestoreReply reply, TimeSpan elapsed)
+    {
+        string dataRoot = reply.DataRoot ?? "";
+
+        List<(string Name, string Value)> fields =
+        [
+            ("Folder", dataRoot),
+            ("Backup Id", backupId),
+            ("Entries Applied", reply.EntriesApplied.ToString(CultureInfo.InvariantCulture)),
+        ];
+
+        // Zero when the chain had no entry to apply on top of the full backup.
+        if (reply.LastAppliedPhysicalMs > 0)
+            fields.Add(("Last Entry (UTC)", FormatEpochMs(reply.LastAppliedPhysicalMs)));
+
+        WriteFields(fields);
+
+        AnsiConsole.MarkupLine("Restore OK ({0})\n", elapsed);
+        AnsiConsole.MarkupLine(
+            "[grey58]The running server did not change. To use the restored data, stop the server and start it with[/] [cyan]--data-dir '{0}'[/]\n",
+            Markup.Escape(dataRoot));
+    }
+
+    private static void WriteFields(List<(string Name, string Value)> fields)
+    {
+        int nameWidth = fields.Max(f => f.Name.Length);
+
+        foreach ((string name, string value) in fields)
+            AnsiConsole.MarkupLine("[blue]{0}[/]: {1}", Markup.Escape(name.PadLeft(nameWidth)), Markup.Escape(value));
     }
 
     internal static void WriteList(IReadOnlyList<CamusBackupInfo> backups, TimeSpan elapsed)
@@ -203,8 +234,10 @@ internal static class BackupReport
     private static string FormatUtc(DateTime value)
         => value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
+    // With the milliseconds, so a limit of the recoverable window is also a correct time for
+    // `backup restore … at`. Without them, the start of the window was a time before the window.
     private static string FormatEpochMs(long epochMs)
-        => FormatUtc(DateTimeOffset.FromUnixTimeMilliseconds(epochMs).UtcDateTime);
+        => DateTimeOffset.FromUnixTimeMilliseconds(epochMs).UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
 
     private static string FormatBytes(long bytes)
     {

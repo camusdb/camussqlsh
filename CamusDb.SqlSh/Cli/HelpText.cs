@@ -125,6 +125,8 @@ internal static class HelpText
         AnsiConsole.MarkupLine("                                Enter to use it, or edit it. [cyan]/export[/] also works");
         AnsiConsole.MarkupLine("  [cyan]backup[/] full|incremental <id>|coordinated|list|chain <id>|gc [[preview]]");
         AnsiConsole.MarkupLine("                                Take and manage backups through the node's backup API");
+        AnsiConsole.MarkupLine("  [cyan]backup restore[/] <id> to '<folder>' [[at '<time>']]");
+        AnsiConsole.MarkupLine("                                Write a backup to a new folder on the server");
         AnsiConsole.MarkupLine("  [cyan]clear[/]                       Clear the screen");
         AnsiConsole.MarkupLine("  [cyan]help[/]                        Show these commands; [cyan]\\h[/], [cyan]\\?[/], [cyan]?[/] and [cyan]/help[/] also work");
         AnsiConsole.MarkupLine("  [cyan]exit[/] / [cyan]quit[/]                 Leave the shell; [cyan]\\q[/], [cyan]/quit[/] and [cyan]/exit[/] also work");

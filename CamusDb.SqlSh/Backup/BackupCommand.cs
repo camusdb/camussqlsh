@@ -86,6 +86,10 @@ internal static class BackupCommand
                 return;
             }
 
+            case "restore":
+                await RestoreCommand.ExecuteAsync(connection, arguments);
+                return;
+
             case "gc":
             {
                 bool preview = parts.Length == 2 &&

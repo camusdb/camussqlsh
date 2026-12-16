@@ -93,9 +93,12 @@ internal static class ReadOnlyGuard
         if (subcommand == "gc" && parts.Length == 2 && parts[1].ToLowerInvariant() is "preview" or "--dry-run")
             return null;
 
-        return subcommand == "gc"
-            ? "backup gc deletes backups from the server. Use backup gc preview to see what it would delete."
-            : $"backup {subcommand} writes a backup to the server.";
+        return subcommand switch
+        {
+            "gc" => "backup gc deletes backups from the server. Use backup gc preview to see what it would delete.",
+            "restore" => "backup restore writes a folder on the server.",
+            _ => $"backup {subcommand} writes a backup to the server.",
+        };
     }
 
     // Looks through a SELECT, a WITH query or an EXPLAIN for a write that the first word does not show.

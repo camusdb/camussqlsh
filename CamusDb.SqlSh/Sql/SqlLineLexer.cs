@@ -226,14 +226,16 @@ internal static class SqlLineLexer
         return tokens;
     }
 
-    // The kind of one argument of `backup`. `subcommand` is empty for the first argument. A backup id
-    // is a String, the kind that it also has in quotes. An unknown argument stays Plain.
+    // The kind of one argument of `backup`. `subcommand` is empty for the first argument. A backup id, a
+    // folder or a time is a String, the kind that it also has in quotes. An unknown argument stays
+    // Plain.
     private static SqlTokenKind BackupArgumentKind(string subcommand, string argument)
     {
         return subcommand.ToLowerInvariant() switch
         {
             "" when SqlVocabulary.BackupSubcommands.Contains(argument, StringComparer.OrdinalIgnoreCase) => SqlTokenKind.Command,
-            "incremental" or "chain" => SqlTokenKind.String,
+            "restore" when argument.ToLowerInvariant() is "to" or "at" => SqlTokenKind.Command,
+            "incremental" or "chain" or "restore" => SqlTokenKind.String,
             "gc" when argument.ToLowerInvariant() is "preview" or "--dry-run" => SqlTokenKind.Command,
             _ => SqlTokenKind.Plain,
         };

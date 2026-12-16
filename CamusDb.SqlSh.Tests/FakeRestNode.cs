@@ -34,6 +34,8 @@ internal sealed class FakeRestNode : IAsyncDisposable
 
     private readonly ConcurrentQueue<FakeRequest> requests = new();
 
+    private readonly ConcurrentQueue<(string Path, string Body, string? Authorization)> rawRequests = new();
+
     // `nonQueryBody` and `ddlBody` replace the replies of /execute-sql-non-query and /execute-sql-ddl,
     // for example to add a warning. `respond` comes first: it gives the reply to a request, or null
     // for the fixed reply. The node serves one request at a time.
@@ -67,6 +69,10 @@ internal sealed class FakeRestNode : IAsyncDisposable
     // Each request to `path`, in the order the node got them.
     public FakeRequest[] Requests(string path) => requests.Where(r => r.Path == path).ToArray();
 
+    // The JSON body and the Authorization header of each request to `path`, for the requests that are not SQL.
+    public (string Body, string? Authorization)[] RawRequests(string path) =>
+        rawRequests.Where(r => r.Path == path).Select(r => (r.Body, r.Authorization)).ToArray();
+
     // A port that was free a moment ago. Nothing listens on it now.
     public static int ClosedPort()
     {
@@ -97,6 +103,7 @@ internal sealed class FakeRestNode : IAsyncDisposable
 
             FakeRequest request = new(path, ReadField(body, "sql"), ReadField(body, "databaseName"));
             requests.Enqueue(request);
+            rawRequests.Enqueue((path, body, context.Request.Headers["Authorization"]));
 
             (int status, string reply) = respond?.Invoke(request) ?? path switch
             {

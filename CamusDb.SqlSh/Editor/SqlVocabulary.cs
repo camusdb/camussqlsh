@@ -723,6 +723,7 @@ internal static class SqlVocabulary
         "coordinated",
         "list",
         "chain",
+        "restore",
         "gc",
         "help",
     ];

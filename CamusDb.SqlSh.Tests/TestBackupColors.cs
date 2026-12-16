@@ -32,6 +32,9 @@ public sealed class TestBackupColors
     [TestCase("backup gc --dry-run", "--dry-run")]
     [TestCase("backup incremental " + Id, "incremental")]
     [TestCase("backup chain " + Id, "chain")]
+    [TestCase("backup restore " + Id + " to '/data/r' at '2026-12-16 18:13:07'", "restore")]
+    [TestCase("backup restore " + Id + " to '/data/r' at '2026-12-16 18:13:07'", "to")]
+    [TestCase("backup restore " + Id + " TO /data/r AT 1750000000000", "AT")]
     [TestCase("SELECT 1; backup list", "list")]
     public void TestSubcommand(string line, string word)
     {
@@ -43,6 +46,10 @@ public sealed class TestBackupColors
     [TestCase("backup chain " + Id + ";", Id)]
     [TestCase("backup chain '" + Id + "'", "'" + Id + "'")]
     [TestCase("backup chain `" + Id + "`", "`" + Id + "`")]
+    [TestCase("backup restore " + Id + " to '/data/r'", Id)]
+    [TestCase("backup restore " + Id + " to '/data/my r' at 1750000000000", "'/data/my r'")]
+    [TestCase("backup restore " + Id + " to /data/r at 1750000000000", "/data/r")]
+    [TestCase("backup restore " + Id + " to /data/r at '2026-12-16 18:13:07'", "'2026-12-16 18:13:07'")]
     public void TestValueHasOneColor(string line, string value)
     {
         Assert.That(ColorsOf(value, line), Is.All.EqualTo(Constant));
