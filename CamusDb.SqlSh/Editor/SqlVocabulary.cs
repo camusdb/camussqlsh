@@ -715,6 +715,18 @@ internal static class SqlVocabulary
         "backup",
     ];
 
+    // The subcommands of `backup` (see BackupCommand). They are colored only after `backup`, and
+    // completion does not offer them, because words such as `list` and `chain` are common column names.
+    internal static readonly string[] BackupSubcommands = [
+        "full",
+        "incremental",
+        "coordinated",
+        "list",
+        "chain",
+        "gc",
+        "help",
+    ];
+
     // The shell's own commands that start with a '\\' or a '/'. They are colored like the commands
     // above, but completion does not offer them.
     internal static readonly string[] SlashCommands = [

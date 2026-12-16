@@ -21,6 +21,7 @@ internal sealed class EditorRenderer
     private readonly string? _stringTag;
     private readonly string? _identifierTag;
     private readonly string? _commentTag;
+    private readonly string? _commandTag;
 
     public EditorRenderer(IHighlighter highlighter)
     {
@@ -33,6 +34,9 @@ internal sealed class EditorRenderer
         _stringTag = highlighter.Highlight("''") is { } str ? TuiText.Describe(str) : null;
         _identifierTag = highlighter.Highlight("``") is { } ident ? TuiText.Describe(ident) : null;
         _commentTag = highlighter.Highlight("--") is { } comment ? TuiText.Describe(comment) : null;
+
+        // A subcommand of `backup` has the color of `backup`.
+        _commandTag = highlighter.Highlight("backup") is { } command ? TuiText.Describe(command) : null;
     }
 
     /// <summary>
@@ -119,6 +123,7 @@ internal sealed class EditorRenderer
                 SqlTokenKind.String => _stringTag,
                 SqlTokenKind.Identifier => _identifierTag,
                 SqlTokenKind.Comment => _commentTag,
+                SqlTokenKind.Command => _commandTag,
                 _ => _highlighter.Highlight(token) is { } style ? TuiText.Describe(style) : null,
             };
 

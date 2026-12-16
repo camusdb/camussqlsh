@@ -10,7 +10,9 @@
 // the text of a $$ … $$ dollar quote, the C# body of CREATE FUNCTION.
 internal enum SqlLexMode { Code, Single, Double, Backtick, Block, Dollar }
 
-internal enum SqlTokenKind { Word, Plain, String, Identifier, Comment }
+// Command is a word that is part of a shell command only in its place there, such as `list` in
+// `backup list`. The same word in SQL is a Word.
+internal enum SqlTokenKind { Word, Plain, String, Identifier, Comment, Command }
 
 internal readonly record struct SqlToken(int Start, int Length, SqlTokenKind Kind);
 
@@ -29,13 +31,22 @@ internal static class SqlLineLexer
     // doubled delimiter is a literal one, -- opens a comment only before white space or the end of
     // the line, # opens a comment only before the first token of a statement, and a $$ or $tag$
     // quote opens raw text that only the same quote ends. A shell command such as \d or /plan at
-    // the start of the line is one word, so it keeps its color. `state` comes in as the state at
-    // the start of the line and goes out as the state at its end.
+    // the start of the line is one word, so it keeps its color. The arguments of `backup` are whole
+    // tokens, so a backup id has one color. A shell command that ends at its line break leaves no
+    // state for the next line. `state` comes in as the state at the start of the line and goes out
+    // as the state at its end.
     internal static List<SqlToken> Tokenize(string text, ref SqlLexState state)
     {
         List<SqlToken> tokens = new();
         int n = text.Length;
         int i = 0;
+
+        // True when the last statement on the line is a shell command that ends at its line break.
+        bool lineCommand = false;
+
+        // The subcommand of the `backup` command at this point, empty before it, or null outside of
+        // `backup`.
+        string? backup = null;
 
         while (i < n)
         {
@@ -45,6 +56,12 @@ internal static class SqlLineLexer
             {
                 char c = text[i];
                 char next = i + 1 < n ? text[i + 1] : '\0';
+
+                if (!state.InStatement)
+                {
+                    lineCommand = SqlScanner.LineCommandAt(text, i);
+                    backup = null;
+                }
 
                 if ((c == '-' && next == '-' && (i + 2 >= n || char.IsWhiteSpace(text[i + 2]))) ||
                     (c == '#' && SqlScanner.IsHashComment(state.InStatement)))
@@ -73,6 +90,20 @@ internal static class SqlLineLexer
                     state.InStatement = true;
                     i++;
                 }
+                else if (backup is not null && c != ';' && !char.IsWhiteSpace(c))
+                {
+                    do
+                        i++;
+                    while (i < n && text[i] is not (';' or '\\') && !char.IsWhiteSpace(text[i]));
+
+                    string argument = text[start..i];
+                    tokens.Add(new SqlToken(start, i - start, BackupArgumentKind(backup, argument)));
+
+                    if (backup.Length == 0)
+                        backup = argument;
+
+                    continue;
+                }
                 else if (c == '$' && SqlScanner.DollarQuoteAt(text, i) is { } quote)
                 {
                     state = new SqlLexState(SqlLexMode.Dollar, quote, InStatement: true);
@@ -93,6 +124,9 @@ internal static class SqlLineLexer
                 {
                     while (i < n && IsWordChar(text[i]))
                         i++;
+
+                    if (lineCommand && !state.InStatement && text[start..i].Equals("backup", StringComparison.OrdinalIgnoreCase))
+                        backup = "";
 
                     tokens.Add(new SqlToken(start, i - start, SqlTokenKind.Word));
                     state.InStatement = true;
@@ -185,7 +219,24 @@ internal static class SqlLineLexer
             tokens.Add(new SqlToken(start, i - start, kind));
         }
 
+        // The scanner ends the command here, also after an open quote or an open comment.
+        if (lineCommand)
+            state = default;
+
         return tokens;
+    }
+
+    // The kind of one argument of `backup`. `subcommand` is empty for the first argument. A backup id
+    // is a String, the kind that it also has in quotes. An unknown argument stays Plain.
+    private static SqlTokenKind BackupArgumentKind(string subcommand, string argument)
+    {
+        return subcommand.ToLowerInvariant() switch
+        {
+            "" when SqlVocabulary.BackupSubcommands.Contains(argument, StringComparer.OrdinalIgnoreCase) => SqlTokenKind.Command,
+            "incremental" or "chain" => SqlTokenKind.String,
+            "gc" when argument.ToLowerInvariant() is "preview" or "--dry-run" => SqlTokenKind.Command,
+            _ => SqlTokenKind.Plain,
+        };
     }
 
     private static bool IsWordChar(char c) => char.IsLetterOrDigit(c) || c == '_';

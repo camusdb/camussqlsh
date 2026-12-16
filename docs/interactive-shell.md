@@ -428,6 +428,9 @@ functions. A `$$` function body has the color of a string, also when it continue
 string or a `/* */` comment that continues on more lines also keeps its color. A colored word that the server does not reserve is still a
 valid table or column name.
 
+After `backup`, the subcommand has the color of a shell command, and a backup id has the color of a
+string. Words such as `list` and `chain` have no color in SQL.
+
 SQL in the output has the same colors. See [SQL in the output](output.md#sql-in-the-output).
 
 ## Autocompletion

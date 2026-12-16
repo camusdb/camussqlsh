@@ -34,7 +34,7 @@ internal static class SqlColors
     private static readonly Lazy<WordHighlighter> LazyWords = new(BuildWords);
 
     private static readonly Lazy<SqlHighlighter> LazyLines =
-        new(() => new SqlHighlighter(Words, ConstantStyle, ConstantStyle, CommentStyle));
+        new(() => new SqlHighlighter(Words, ConstantStyle, ConstantStyle, CommentStyle, CommandStyle));
 
     // Colors one token at a time.
     internal static WordHighlighter Words => LazyWords.Value;

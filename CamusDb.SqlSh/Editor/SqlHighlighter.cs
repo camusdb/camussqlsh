@@ -18,13 +18,15 @@ internal sealed class SqlHighlighter : ILineHighlighter
     private readonly Style stringStyle;
     private readonly Style identifierStyle;
     private readonly Style commentStyle;
+    private readonly Style commandStyle;
 
-    public SqlHighlighter(IHighlighter words, Style stringStyle, Style identifierStyle, Style commentStyle)
+    public SqlHighlighter(IHighlighter words, Style stringStyle, Style identifierStyle, Style commentStyle, Style commandStyle)
     {
         this.words = words;
         this.stringStyle = stringStyle;
         this.identifierStyle = identifierStyle;
         this.commentStyle = commentStyle;
+        this.commandStyle = commandStyle;
     }
 
     public Style? Highlight(string token)
@@ -61,6 +63,7 @@ internal sealed class SqlHighlighter : ILineHighlighter
                 SqlTokenKind.String => stringStyle,
                 SqlTokenKind.Identifier => identifierStyle,
                 SqlTokenKind.Comment => commentStyle,
+                SqlTokenKind.Command => commandStyle,
                 _ => string.IsNullOrWhiteSpace(token) ? null : words.Highlight(token),
             };
 
