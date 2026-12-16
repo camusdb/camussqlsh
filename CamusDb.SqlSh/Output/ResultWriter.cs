@@ -25,6 +25,17 @@ internal sealed class ResultWriter
     // --format json|yaml asks for the rows themselves, so the flow view is only for table output.
     public bool WritesStructured => structuredWriter is not null;
 
+    // Writes rows that the shell made itself as one document for --format json|yaml. Returns false, and writes
+    // nothing, for table output: the caller then writes its own table.
+    public async Task<bool> TryWriteStructured(IReadOnlyList<Dictionary<string, ColumnValue>> rows)
+    {
+        if (structuredWriter is null)
+            return false;
+
+        await structuredWriter.WriteAsync(rows);
+        return true;
+    }
+
     // Writes every row of `reader` as one table, or as one vertical block per row for \G, and returns
     // the row count. Writes nothing when the reader has no rows. With --format json|yaml, the rows go to
     // stdout as one document instead, and \G has no effect.

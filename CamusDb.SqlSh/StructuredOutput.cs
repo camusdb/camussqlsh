@@ -100,17 +100,34 @@ internal sealed class StructuredResultWriter(OutputFormat format, Stream output)
     /// </summary>
     public async Task<int> WriteAsync(CamusDataReader reader)
     {
+        return format == OutputFormat.Csv ? await WriteCsvAsync(reader) : await WriteRowsAsync(ReadRows(reader));
+    }
+
+    /// <summary>
+    /// Writes rows that the shell made itself, such as those of <c>backup list</c>, as one document.
+    /// Only for <c>--format</c>, which does not take CSV.
+    /// </summary>
+    public Task<int> WriteAsync(IReadOnlyList<Dictionary<string, ColumnValue>> rows) => WriteRowsAsync(rows.ToAsyncEnumerable());
+
+    private async Task<int> WriteRowsAsync(IAsyncEnumerable<Dictionary<string, ColumnValue>> source)
+    {
         resultSets++;
 
         return format switch
         {
-            OutputFormat.Json => await WriteJsonAsync(reader),
-            OutputFormat.Csv => await WriteCsvAsync(reader),
-            _ => await WriteYamlAsync(reader)
+            OutputFormat.Json => await WriteJsonAsync(source),
+            OutputFormat.Yaml => await WriteYamlAsync(source),
+            _ => throw new NotSupportedException($"The format {format} needs a result set of the server.")
         };
     }
 
-    private async Task<int> WriteJsonAsync(CamusDataReader reader)
+    private static async IAsyncEnumerable<Dictionary<string, ColumnValue>> ReadRows(CamusDataReader reader)
+    {
+        while (await reader.ReadAsync())
+            yield return ConnectionHelper.ReadCurrentRow(reader);
+    }
+
+    private async Task<int> WriteJsonAsync(IAsyncEnumerable<Dictionary<string, ColumnValue>> source)
     {
         int rows = 0;
 
@@ -118,11 +135,11 @@ internal sealed class StructuredResultWriter(OutputFormat format, Stream output)
 
         json.WriteStartArray();
 
-        while (await reader.ReadAsync())
+        await foreach (Dictionary<string, ColumnValue> row in source)
         {
             json.WriteStartObject();
 
-            foreach (KeyValuePair<string, ColumnValue> item in ConnectionHelper.ReadCurrentRow(reader))
+            foreach (KeyValuePair<string, ColumnValue> item in row)
             {
                 json.WritePropertyName(item.Key);
                 WriteJsonValue(json, ToPlainValue(item.Value));
@@ -144,7 +161,7 @@ internal sealed class StructuredResultWriter(OutputFormat format, Stream output)
         return rows;
     }
 
-    private async Task<int> WriteYamlAsync(CamusDataReader reader)
+    private async Task<int> WriteYamlAsync(IAsyncEnumerable<Dictionary<string, ColumnValue>> source)
     {
         int rows = 0;
 
@@ -156,9 +173,8 @@ internal sealed class StructuredResultWriter(OutputFormat format, Stream output)
         if (resultSets > 1)
             yaml.WriteLine("---");
 
-        while (await reader.ReadAsync())
+        await foreach (Dictionary<string, ColumnValue> row in source)
         {
-            Dictionary<string, ColumnValue> row = ConnectionHelper.ReadCurrentRow(reader);
             rows++;
 
             if (row.Count == 0)

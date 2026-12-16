@@ -35,7 +35,7 @@ internal static partial class RestoreCommand
     private static readonly Lazy<HttpClient> Http = new(() => new HttpClient { Timeout = Timeout.InfiniteTimeSpan });
 
     // `arguments` is the text after `backup`, with the word `restore`.
-    internal static async Task ExecuteAsync(CamusConnection connection, string arguments)
+    internal static async Task ExecuteAsync(CamusConnection connection, string arguments, ResultWriter results)
     {
         RestoreBody body = Parse(arguments);
         Stopwatch stopwatch = Stopwatch.StartNew();
@@ -46,7 +46,7 @@ internal static partial class RestoreCommand
 
         RestoreReply reply = await SendAsync(connection, body);
 
-        BackupReport.WriteRestore(body.LeafBackupId, reply, stopwatch.Elapsed);
+        await BackupReport.WriteRestore(results, body.LeafBackupId, reply, stopwatch.Elapsed);
     }
 
     // Reads the backup id, the folder and the time. The folder is a path on the server, so the server

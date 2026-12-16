@@ -34,6 +34,26 @@ Backup OK (00:00:03.117)
 - `BackupTimeout=` sets the timeout in seconds. The default is 300.
 - With authentication on, connect as a superuser.
 
+## JSON and YAML
+
+With `-e` or `-f`, [`--format json` or `--format yaml`](output.md#json-and-yaml) writes the result for
+another program:
+
+```shell
+camus-cli -e "backup full" --format json | jq -r '.[0].backup_id'
+camus-cli -e "backup list" --format json | jq -r '.[] | select(.status == "ok") | .backup_id'
+```
+
+| Command | Columns |
+| --- | --- |
+| `full`, `incremental`, `coordinated`, `list` | `backup_id`, `type`, `created_at`, `parent_backup_id`, `partitions`, `status` (`ok`, `substituted` or `invalid`), `status_reason`, `cluster_id`, `coordinator_node` |
+| `chain` | The same columns, and `min_recoverable_at` and `max_recoverable_at`. Only the first backup has these two times. |
+| `restore` | `folder`, `backup_id`, `entries_applied`, `last_entry_at` |
+| `gc`, `gc preview` | `kind` (`backup`, `file` or `directory`), `name`, `type`, `created_at`, `bytes`, `reason` |
+
+Each command gives an array, also when it has one row. The times are UTC. The other lines, such as
+`Backup OK`, go to standard error.
+
 ## Restore
 
 `backup restore` writes the data of a backup chain to a new folder on the server. The running server

@@ -107,7 +107,7 @@ internal sealed class ShellSession
             if (ReadOnly && ReadOnlyGuard.BackupRefusal(backupArguments) is { } backupRefusal)
                 throw new ReadOnlyRefusedException(backupRefusal);
 
-            await BackupCommand.ExecuteAsync(Connection, backupArguments);
+            await BackupCommand.ExecuteAsync(Connection, backupArguments, resultWriter);
             return;
         }
 

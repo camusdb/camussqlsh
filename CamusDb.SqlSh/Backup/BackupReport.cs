@@ -10,7 +10,8 @@ using CamusDB.Client;
 using Spectre.Console;
 using System.Globalization;
 
-// The output of the `backup …` commands.
+// The output of the `backup …` commands. With --format json|yaml, the rows replace the tables and the fields.
+// The other lines, such as `Backup OK`, go to stderr then, because the console writes there.
 internal static class BackupReport
 {
     internal static void WriteUsage()
@@ -29,7 +30,7 @@ internal static class BackupReport
 
     // One backup, reported field by field: a take is a single result, and the columns of a catalog listing
     // would leave most of the width empty.
-    internal static void WriteInfo(CamusBackupInfo info, TimeSpan elapsed)
+    internal static async Task WriteInfo(ResultWriter results, CamusBackupInfo info, TimeSpan elapsed)
     {
         List<(string Name, string Value)> fields =
         [
@@ -51,7 +52,8 @@ internal static class BackupReport
         if (info.ClusterSnapshotPhysical is > 0)
             fields.Add(("Snapshot HLC", $"{info.ClusterSnapshotNode}:{info.ClusterSnapshotPhysical}:{info.ClusterSnapshotCounter}"));
 
-        WriteFields(fields);
+        if (!await results.TryWriteStructured(BackupRows.OfBackups([info])))
+            WriteFields(fields);
 
         // The call succeeded but cost a full image rather than an increment — worth saying out loud, since
         // the whole point of asking for an incremental was to avoid that.
@@ -68,7 +70,7 @@ internal static class BackupReport
     }
 
     // A restore only writes files, so the report also says how to use them.
-    internal static void WriteRestore(string backupId, RestoreReply reply, TimeSpan elapsed)
+    internal static async Task WriteRestore(ResultWriter results, string backupId, RestoreReply reply, TimeSpan elapsed)
     {
         string dataRoot = reply.DataRoot ?? "";
 
@@ -83,7 +85,8 @@ internal static class BackupReport
         if (reply.LastAppliedPhysicalMs > 0)
             fields.Add(("Last Entry (UTC)", FormatEpochMs(reply.LastAppliedPhysicalMs)));
 
-        WriteFields(fields);
+        if (!await results.TryWriteStructured(BackupRows.OfRestore(backupId, reply)))
+            WriteFields(fields);
 
         AnsiConsole.MarkupLine("Restore OK ({0})\n", elapsed);
         AnsiConsole.MarkupLine(
@@ -99,9 +102,14 @@ internal static class BackupReport
             AnsiConsole.MarkupLine("[blue]{0}[/]: {1}", Markup.Escape(name.PadLeft(nameWidth)), Markup.Escape(value));
     }
 
-    internal static void WriteList(IReadOnlyList<CamusBackupInfo> backups, TimeSpan elapsed)
+    // `rows` are the backups as --format json|yaml writes them.
+    internal static async Task WriteList(
+        ResultWriter results,
+        IReadOnlyList<CamusBackupInfo> backups,
+        List<Dictionary<string, ColumnValue>> rows,
+        TimeSpan elapsed)
     {
-        if (backups.Count > 0)
+        if (!await results.TryWriteStructured(rows) && backups.Count > 0)
         {
             Table table = new()
             {
@@ -152,11 +160,7 @@ internal static class BackupReport
         if (chain.Count == 0)
             return;
 
-        CamusBackupInfo root = chain[0];
-
-        // A chain the server reports no coverage for — a freshly taken backup on an idle node has none —
-        // comes back as null or as epoch 0. Printing "1970-01-01" for that would read as a real window.
-        if (root.MinRecoverablePhysicalMs is not long from || root.MaxRecoverablePhysicalMs is not long to || from <= 0 || to <= 0)
+        if (RecoverableWindow(chain[0]) is not (long from, long to))
             return;
 
         AnsiConsole.MarkupLine(
@@ -165,12 +169,24 @@ internal static class BackupReport
             Markup.Escape(FormatEpochMs(to)));
     }
 
-    internal static void WriteGcResult(CamusBackupGcResult result, TimeSpan elapsed)
+    // The window in Unix milliseconds, or null when the server gives none. A chain the server reports no
+    // coverage for — a freshly taken backup on an idle node has none — comes back as null or as epoch 0.
+    // Printing "1970-01-01" for that would read as a real window.
+    internal static (long From, long To)? RecoverableWindow(CamusBackupInfo root)
+    {
+        return root.MinRecoverablePhysicalMs is long from && root.MaxRecoverablePhysicalMs is long to && from > 0 && to > 0
+            ? (from, to)
+            : null;
+    }
+
+    internal static async Task WriteGcResult(ResultWriter results, CamusBackupGcResult result, TimeSpan elapsed)
     {
         List<CamusBackupGcDeletion> deletions = result.RetentionDeletions ?? [];
         List<CamusBackupGcOrphan> orphans = result.OrphanReclamations ?? [];
 
-        if (deletions.Count > 0)
+        bool structured = await results.TryWriteStructured(BackupRows.OfGc(result));
+
+        if (!structured && deletions.Count > 0)
         {
             Table table = new()
             {
@@ -196,7 +212,7 @@ internal static class BackupReport
             AnsiConsole.Write(table);
         }
 
-        if (orphans.Count > 0)
+        if (!structured && orphans.Count > 0)
         {
             Table table = new()
             {

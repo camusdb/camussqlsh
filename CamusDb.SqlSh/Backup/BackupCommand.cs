@@ -14,8 +14,9 @@ internal static class BackupCommand
     // Runs one `backup …` subcommand against the node's backup admin API. A usage mistake throws
     // ShellUsageException: the prompt shows it and goes on, and a script stops with exit status 1. A
     // server-side failure is left to propagate, so it reaches WriteStatementError with its CADB code and
-    // aborts a script the way a failed statement does.
-    internal static async Task ExecuteAsync(CamusConnection connection, string arguments)
+    // aborts a script the way a failed statement does. With --format json|yaml, `results` writes the rows to
+    // stdout, and the rest of the report goes to stderr.
+    internal static async Task ExecuteAsync(CamusConnection connection, string arguments, ResultWriter results)
     {
         string[] parts = arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
@@ -42,7 +43,7 @@ internal static class BackupCommand
                     ? await connection.Backups.TakeFullBackupAsync()
                     : await connection.Backups.TakeCoordinatedBackupAsync();
 
-                BackupReport.WriteInfo(info, stopwatch.Elapsed);
+                await BackupReport.WriteInfo(results, info, stopwatch.Elapsed);
                 return;
             }
 
@@ -55,7 +56,7 @@ internal static class BackupCommand
 
                 CamusBackupInfo info = await connection.Backups.TakeIncrementalBackupAsync(TrimBackupId(parts[1]));
 
-                BackupReport.WriteInfo(info, stopwatch.Elapsed);
+                await BackupReport.WriteInfo(results, info, stopwatch.Elapsed);
                 return;
             }
 
@@ -68,7 +69,7 @@ internal static class BackupCommand
 
                 IReadOnlyList<CamusBackupInfo> catalog = await connection.Backups.ListBackupsAsync();
 
-                BackupReport.WriteList(catalog, stopwatch.Elapsed);
+                await BackupReport.WriteList(results, catalog, BackupRows.OfBackups(catalog), stopwatch.Elapsed);
                 return;
             }
 
@@ -81,13 +82,13 @@ internal static class BackupCommand
 
                 IReadOnlyList<CamusBackupInfo> chain = await connection.Backups.GetChainAsync(TrimBackupId(parts[1]));
 
-                BackupReport.WriteList(chain, stopwatch.Elapsed);
+                await BackupReport.WriteList(results, chain, BackupRows.OfChain(chain), stopwatch.Elapsed);
                 BackupReport.WriteRecoverableWindow(chain);
                 return;
             }
 
             case "restore":
-                await RestoreCommand.ExecuteAsync(connection, arguments);
+                await RestoreCommand.ExecuteAsync(connection, arguments, results);
                 return;
 
             case "gc":
@@ -105,7 +106,7 @@ internal static class BackupCommand
                     ? await connection.Backups.PreviewGarbageCollectionAsync()
                     : await connection.Backups.CollectGarbageAsync();
 
-                BackupReport.WriteGcResult(result, stopwatch.Elapsed);
+                await BackupReport.WriteGcResult(results, result, stopwatch.Elapsed);
                 return;
             }
 
