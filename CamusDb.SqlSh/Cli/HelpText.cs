@@ -175,6 +175,8 @@ internal static class HelpText
         AnsiConsole.MarkupLine("                                The one span that holds a row. Fifteen columns, so");
         AnsiConsole.MarkupLine("                                append [cyan]\\G[/] for vertical output");
         AnsiConsole.MarkupLine("  [cyan]show engine stats[/]             Runtime engine metrics for the node answering");
+        AnsiConsole.MarkupLine("  [cyan]show cluster members[/]          The nodes of the cluster: id, endpoint, role (voter,");
+        AnsiConsole.MarkupLine("                                learner or leaving). Needs a superuser or MONITOR");
         AnsiConsole.MarkupLine("  [cyan]show partitions[/]               The Raft partitions as [white]this node[/] sees them: leader,");
         AnsiConsole.MarkupLine("                                term, replicas, write load and follower lag. Needs a");
         AnsiConsole.MarkupLine("                                superuser or MONITOR; 24 columns, so append [cyan]\\G[/]");

@@ -635,7 +635,10 @@ internal static class SqlKind
                // in-memory Raft state, opens no database and runs in no transaction, so it runs on the
                // endpoint connection. PARTITIONS is a plain identifier to the parser, so the prefix is
                // matched by words.
-               StartsWithWords(trimmedSql, "show", "partitions");
+               StartsWithWords(trimmedSql, "show", "partitions") ||
+               // The nodes of the cluster, from the committed Raft roster that the node holds in memory.
+               // Like SHOW PARTITIONS it opens no database. MEMBERS is a plain identifier to the parser.
+               StartsWithWords(trimmedSql, "show", "cluster", "members");
     }
 
     // A system-level query that also reads the database of the request, when the request names one.

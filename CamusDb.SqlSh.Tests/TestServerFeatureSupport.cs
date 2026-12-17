@@ -9,7 +9,8 @@ using NUnit.Framework;
 
 namespace CamusDb.SqlSh.Tests;
 
-// SHOW PARTITIONS (server 0e09fa99) and the SHOW INDEXES row of an expression index (server 52a00f7b).
+// SHOW PARTITIONS (server 0e09fa99), SHOW CLUSTER MEMBERS, and the SHOW INDEXES row of an expression index
+// (server 52a00f7b).
 public sealed class TestServerFeatureSupport
 {
     // SHOW PARTITIONS opens no database, so it goes on the endpoint connection and needs no `use`.
@@ -18,6 +19,17 @@ public sealed class TestServerFeatureSupport
     [TestCase("show partitionsx", false)]
     [TestCase("select * from partitions", false)]
     public void TestShowPartitionsIsSystemLevel(string sql, bool expected)
+    {
+        Assert.That(SqlKind.IsSystemLevelQuery(sql), Is.EqualTo(expected));
+    }
+
+    // SHOW CLUSTER MEMBERS opens no database either.
+    [TestCase("SHOW CLUSTER MEMBERS", true)]
+    [TestCase("show  cluster  members;", true)]
+    [TestCase("show cluster membersx", false)]
+    [TestCase("show members", false)]
+    [TestCase("select * from members", false)]
+    public void TestShowClusterMembersIsSystemLevel(string sql, bool expected)
     {
         Assert.That(SqlKind.IsSystemLevelQuery(sql), Is.EqualTo(expected));
     }
