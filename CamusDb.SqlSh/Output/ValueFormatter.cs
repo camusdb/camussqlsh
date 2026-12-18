@@ -30,11 +30,10 @@ internal static class ValueFormatter
             ColumnType.Jsonb => !string.IsNullOrEmpty(value.StrValue) ? Markup.Escape(value.StrValue!) : "",
             ColumnType.Bool => value.BoolValue.ToString(),
             ColumnType.Uuid => FormatUuid(value),
-            // The server sends a date as yyyy-MM-dd and a datetime in round-trip form, and that text is
-            // what the parser reads back. LongValue holds the same instant in UTC ticks, so an older
-            // server that omits the text is still rendered rather than dropped.
+            // LongValue holds the instant in UTC ticks. A datetime has the form that psql shows for a
+            // timestamp, with a fraction only when it is not zero. The parser reads both texts back.
             ColumnType.Date => value.IsoValue ?? new DateTime(value.LongValue, DateTimeKind.Utc).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            ColumnType.DateTime => value.IsoValue ?? new DateTime(value.LongValue, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture),
+            ColumnType.DateTime => new DateTime(value.LongValue, DateTimeKind.Utc).ToString("yyyy-MM-dd HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture),
             ColumnType.Bytes => FormatBytesLiteral(value.BytesValue),
             ColumnType.Array => FormatArray(value.ArrayValues),
             _ => "null"
