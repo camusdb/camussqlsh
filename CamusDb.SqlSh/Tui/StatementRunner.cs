@@ -206,10 +206,11 @@ internal sealed class StatementRunner
         {
             log.Add(await QueryAsync(results, connection, sql, log, token));
         }
-        // The server runs a statement for the whole server outside every transaction, and ignores
-        // transaction IDs that come with it. A GRANT on a function goes with the DDL below (mirrors
-        // ShellSession).
-        else if (RunsOnEndpoint(sql, _session.ConnectionString))
+        // A statement for the whole server goes on a connection with no database. In an open
+        // transaction, only a cancel, a kill or a flush goes there. Every other one, and a GRANT on a
+        // function, goes with the transaction in the DDL below, where the server refuses the ones that
+        // a later ROLLBACK cannot undo (mirrors ShellSession).
+        else if (RunsOnEndpoint(sql, _session.ConnectionString, inTransaction: _session.Transaction is not null))
         {
             await using CamusConnection sys = await _session.OpenEndpointAsync();
             (int affected, string? warning) = await DdlAsync(sys, sql, transaction: null, log, token);

@@ -735,9 +735,26 @@ internal static class SqlKind
     // Whether a statement goes on a connection with no database, outside the open transaction: a
     // server-level statement, except a grant on a function when the session has a database. With no
     // database, such a grant can still name its own: GRANT EXECUTE ON FUNCTION shop.f TO app.
-    internal static bool RunsOnEndpoint(string sql, string connectionString)
+    //
+    // In an open transaction, only a cancel, a kill or a flush goes there (RunsBesideTransaction). Every
+    // other server-level statement goes with the transaction, so the server sees it. The server refuses
+    // the statement with CADB0538, because it commits at once and a later ROLLBACK cannot undo it. Sent
+    // with no transaction, it ran, and BEGIN; DROP DATABASE x; ROLLBACK dropped x.
+    internal static bool RunsOnEndpoint(string sql, string connectionString, bool inTransaction = false)
     {
-        return IsServerLevelDDL(sql) && !(IsRoutineGrant(sql) && HasDatabase(connectionString));
+        if (!IsServerLevelDDL(sql) || (IsRoutineGrant(sql) && HasDatabase(connectionString)))
+            return false;
+
+        return !inTransaction || RunsBesideTransaction(sql);
+    }
+
+    // CANCEL QUERY, KILL TRANSACTION, FLUSH PRIVILEGES and FLUSH SESSIONS. The server runs them beside an
+    // open transaction: they change no data that a ROLLBACK could restore, and a user can need to cancel a
+    // statement or end a transaction while a transaction is open.
+    internal static bool RunsBesideTransaction(string sql)
+    {
+        return IsCancelQuery(sql) || IsKillTransaction(sql) ||
+               StartsWithWords(sql, "flush", "privileges") || StartsWithWords(sql, "flush", "sessions");
     }
 
     // Everything the server dispatches before opening a database — database lifecycle DDL, user and

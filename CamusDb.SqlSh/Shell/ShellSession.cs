@@ -223,10 +223,12 @@ internal sealed class ShellSession
             await ExecuteQuery(await OpenEndpointConnectionAsync(), sql, vertical, token);
         else if (IsQueryable(sql))
             await ExecuteQuery(Connection, sql, vertical, token);
-        // The server runs a statement for the whole server (a database, a user, a grant, a cluster
-        // setting, a cancel) outside every transaction, and ignores transaction IDs that come with it.
-        // So none go with it. A GRANT on a function goes with the DDL below (see RunsOnEndpoint).
-        else if (RunsOnEndpoint(sql, ConnectionString))
+        // A statement for the whole server (a database, a user, a grant, a cluster setting, a cancel)
+        // goes on a connection with no database. In an open transaction, only a cancel, a kill or a
+        // flush goes there: the server runs them beside the transaction. Every other one goes with the
+        // transaction in the DDL below, and the server refuses it with CADB0538, because a later ROLLBACK
+        // cannot undo it. A GRANT on a function goes with the DDL below too (see RunsOnEndpoint).
+        else if (RunsOnEndpoint(sql, ConnectionString, inTransaction: Transaction is not null))
             await ExecuteDDL(await OpenEndpointConnectionAsync(), sql, transaction: null, token);
         // DDL in the database goes in the open transaction, so the server decides whether it can run
         // there. TRUNCATE cannot: the client refuses it with CADB0538, and the server refuses it too. Sent
