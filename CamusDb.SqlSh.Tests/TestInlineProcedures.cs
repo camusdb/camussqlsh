@@ -206,6 +206,27 @@ public sealed class TestInlineProcedures
         Assert.That(lines.Count(line => line.Contains("GRANT")), Is.EqualTo(1));
     }
 
+    // The SQL of an inline trigger or procedure runs with the rights of its owner, so the GRANT names the owner.
+    [TestCase(
+        "Trigger 'audit' on table 'posts' runs its SQL as its owner 'author', and that SQL was refused: Missing Insert privilege on table 'shop.audit_log'. Grant the missing privilege, or create the trigger again as a user who has it",
+        "The SQL runs with the rights of the owner 'author', not with yours. Grant it with GRANT INSERT ON shop.audit_log TO author, as a superuser.")]
+    [TestCase(
+        "Procedure 'transfer' runs its SQL as its owner 'teller', and that SQL was refused: Missing EXECUTE privilege on function 'shop.fee' for user 'teller'. Grant the missing privilege, or a superuser gives the procedure an owner who has it, with ALTER PROCEDURE transfer OWNER TO",
+        "The SQL runs with the rights of the owner 'teller', not with yours. Grant it with GRANT EXECUTE ON FUNCTION shop.fee TO teller, as its owner or a superuser.")]
+    [TestCase(
+        "Trigger 'audit' on table 'posts' runs its SQL as its owner 'author', who has no privilege on database 'shop_dev'. Grant the missing privilege, or create the trigger again as a user who has it",
+        "The SQL runs with the rights of the owner 'author', not with yours. Grant it with GRANT … ON shop_dev.* TO author, as a superuser.")]
+    [TestCase(
+        "Procedure 'transfer' runs its SQL as its owner 'teller', and that SQL was refused: Missing Select or Create privilege on database 'shop' to list its functions. Grant the missing privilege, or a superuser gives the procedure an owner who has it, with ALTER PROCEDURE transfer OWNER TO",
+        "The SQL runs with the rights of the owner 'teller', not with yours. Grant it with GRANT … TO teller, as a superuser.")]
+    public void TestOwnerPrivilegeHint(string message, string hint)
+    {
+        string[] lines = ErrorLines("insert into posts (id) values (1)", "CADB0517", message);
+
+        Assert.That(lines[1], Does.EndWith(hint));
+        Assert.That(lines.Count(line => line.Contains("GRANT")), Is.EqualTo(1));
+    }
+
     private const string ShowExtensions =
         """{"status":"ok","total":1,"columns":[{"name":"functions","type":3},{"name":"procedures","type":3},{"name":"triggers","type":3}],"rows":[["","audit_all",""]]}""";
 

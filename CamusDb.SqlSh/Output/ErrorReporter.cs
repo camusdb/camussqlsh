@@ -81,6 +81,12 @@ internal static class ErrorReporter
                 AnsiConsole.MarkupLine("[grey58]The snapshot of this read is older than the history the server still keeps, for example an AS OF SYSTEM TIME older than the retention age. Start a new transaction, or read as of a newer time.[/]");
                 break;
 
+            // The node examines its backup directory at the start of each backup, restore and garbage
+            // collection. The answer has no server path, so the hint names the setting.
+            case "CADB070F":
+                AnsiConsole.MarkupLine("[grey58]On the server, the directory of[/] [cyan]kahuna.backup_dir[/] [grey58](for a restore, also of[/] [cyan]restore_root[/][grey58]) is a symbolic link, or its group or other users can write to it. Run[/] [cyan]chmod 700[/] [grey58]on it, or set the setting to the real directory of a link. Then retry. A restart is not necessary.[/]");
+                break;
+
             // A write, DDL or a sequence draw in a transaction that BEGIN READ ONLY opened.
             case "CADB0849":
                 AnsiConsole.MarkupLine("[grey58]The transaction was read-only. To write, open the transaction with[/] [cyan]begin[/] [grey58]or[/] [cyan]begin read write[/][grey58].[/]");
@@ -126,6 +132,14 @@ internal static class ErrorReporter
     // of neither kind tells its own fix.
     private static void WritePrivilegeHint(string message)
     {
+        // The SQL of an inline trigger or procedure runs with the rights of its owner, so the grant goes to the
+        // owner and not to the user of the session. The server names the owner at the start of the message.
+        if (OwnerRefusal.Match(message) is { Success: true } refusal)
+        {
+            WriteOwnerPrivilegeHint(refusal.Groups["owner"].Value, message[refusal.Length..]);
+            return;
+        }
+
         // "Missing EXECUTE privilege on function 'shop.f' for user 'app'". The user can be the owner of a view
         // or a procedure, and not the user of the session.
         if (MissingExecute.Match(message) is { Success: true } execute)
@@ -157,6 +171,57 @@ internal static class ErrorReporter
             AnsiConsole.MarkupLine($"[grey58]A GRANT cannot give this right. Run the statement as {who}.[/]");
         }
     }
+
+    // The rest of an owner refusal is one of the following:
+    //   ", and that SQL was refused: Missing Insert privilege on table 'shop.audit_log'. Grant the missing ..."
+    //   ", and that SQL was refused: Missing EXECUTE privilege on function 'shop.f' for user 'author'. Grant ..."
+    //   ", who has no privilege on database 'shop_dev'. Grant the missing ..."
+    // A refused SQL can read a view, and the missing privilege can then belong to the owner of the view.
+    // That message names no user, so the hint names the owner of the trigger or procedure.
+    private static void WriteOwnerPrivilegeHint(string owner, string rest)
+    {
+        if (rest.StartsWith(OwnerRefusedPrefix, StringComparison.Ordinal))
+        {
+            string refused = rest[OwnerRefusedPrefix.Length..];
+
+            if (MissingExecute.Match(refused) is { Success: true } execute)
+            {
+                string kind = execute.Groups["kind"].Value;
+                string granter = kind == "extension" ? "a superuser" : "its owner or a superuser";
+
+                WriteOwnerGrant(owner, $"GRANT EXECUTE ON {kind.ToUpperInvariant()} {execute.Groups["name"].Value} TO {execute.Groups["user"].Value}", granter);
+                return;
+            }
+
+            if (MissingTablePrivilege.Match(refused) is { Success: true } table)
+            {
+                WriteOwnerGrant(owner, $"GRANT {table.Groups["privilege"].Value.ToUpperInvariant()} ON {table.Groups["name"].Value} TO {owner}", "a superuser");
+                return;
+            }
+        }
+        else if (OwnerWithoutDatabase.Match(rest) is { Success: true } database)
+        {
+            WriteOwnerGrant(owner, $"GRANT … ON {database.Groups["name"].Value}.* TO {owner}", "a superuser");
+            return;
+        }
+
+        WriteOwnerGrant(owner, $"GRANT … TO {owner}", "a superuser");
+    }
+
+    private static void WriteOwnerGrant(string owner, string grant, string granter) =>
+        AnsiConsole.MarkupLine($"[grey58]The SQL runs with the rights of the owner '{Markup.Escape(owner)}', not with yours. Grant it with[/] [cyan]{Markup.Escape(grant)}[/][grey58], as {granter}.[/]");
+
+    private const string OwnerRefusedPrefix = ", and that SQL was refused: ";
+
+    // "Trigger 'audit' on table 'posts' runs its SQL as its owner 'author'" or "Procedure 'transfer' runs ...".
+    private static readonly Regex OwnerRefusal = new(
+        "^(?:Trigger '[^']+' on table '[^']+'|Procedure '[^']+') runs its SQL as its owner '(?<owner>[^']+)'", RegexOptions.CultureInvariant);
+
+    private static readonly Regex MissingTablePrivilege = new(
+        "^Missing (?<privilege>[A-Za-z]+) privilege on table '(?<name>[^']+)'", RegexOptions.CultureInvariant);
+
+    private static readonly Regex OwnerWithoutDatabase = new(
+        "^, who has no privilege on database '(?<name>[^']+)'", RegexOptions.CultureInvariant);
 
     private static readonly Regex MissingExecute = new(
         "^Missing EXECUTE privilege on (?<kind>extension|function|procedure) '(?<name>[^']+)' for user '(?<user>[^']+)'", RegexOptions.CultureInvariant);

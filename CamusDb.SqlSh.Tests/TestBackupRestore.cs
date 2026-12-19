@@ -133,6 +133,20 @@ public sealed class TestBackupRestore
         Assert.That((ex!.Code, ex.Message), Is.EqualTo(("CADB070C", "Restore is disabled on this node")));
     }
 
+    // The server's answer for an unsafe backup directory has no path, so the hint names the setting and the fix.
+    [Test]
+    public void TestUnsafeBackupDirectoryHint()
+    {
+        const string message = "The configured backup or restore directory is unsafe (a symlink, or group/world-writable). Restrict it to the server's user and retry. (operation 27856b1f79e8)";
+
+        string output = ConsoleCapture.Capture(() => ErrorReporter.WriteStatementError(new CamusException("CADB070F", message), "backup full"));
+        string text = string.Join(' ', output.Replace("\r\n", "\n").Split('\n').Select(line => line.Trim()));
+
+        Assert.That(text, Does.Contain($"CamusException (CADB070F): {message}"));
+        Assert.That(text, Does.Contain("kahuna.backup_dir"));
+        Assert.That(text, Does.Contain("Run chmod 700 on it"));
+    }
+
     [Test]
     public async Task TestReplyOfProxy()
     {
