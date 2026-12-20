@@ -49,6 +49,32 @@ internal static class ConnectionHelper
         return row;
     }
 
+    /// <summary>
+    /// The reader's current row for a table, for <c>\G</c> or for the grid of the full-screen mode. It is
+    /// the row of <see cref="ReadCurrentRow"/>, with each interval as <c>5 days 12:37:00</c>. The JSON,
+    /// YAML and CSV writers read the row itself, so an interval keeps its ISO-8601 text there.
+    /// </summary>
+    internal static Dictionary<string, ColumnValue> ReadDisplayRow(CamusDataReader reader)
+    {
+        Dictionary<string, ColumnValue> row = ReadCurrentRow(reader);
+
+        for (int i = 0; i < reader.FieldCount; i++)
+        {
+            if (!IntervalText.IsIntervalColumn(reader, i))
+                continue;
+
+            ColumnValue value = reader.GetColumnValue(i);
+
+            if (value is { Type: ColumnType.String, StrValue: { } iso })
+            {
+                value.StrValue = IntervalText.FromIso(iso);
+                row[reader.GetName(i)] = value;
+            }
+        }
+
+        return row;
+    }
+
     internal static async Task<CamusConnection> OpenAsync(string connectionString)
     {
         Validate(connectionString);

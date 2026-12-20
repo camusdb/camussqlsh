@@ -147,7 +147,7 @@ internal sealed class ResultView
                     break;
                 }
 
-                Dictionary<string, ColumnValue> row = ConnectionHelper.ReadCurrentRow(reader);
+                Dictionary<string, ColumnValue> row = ConnectionHelper.ReadDisplayRow(reader);
 
                 if (Headers.Length == 0)
                     Headers = row.Keys.ToArray();

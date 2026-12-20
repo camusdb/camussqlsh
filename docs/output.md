@@ -21,6 +21,11 @@ DDL writes no rows and shows `Query OK, 0 rows affected`.
 Each value shows in the form that you can type back into a statement. For example, `bytes` is an
 `x'…'` literal, and `numeric` has all its digits.
 
+A `timestamp` shows as `2012-12-31 12:36:00`, in UTC. It has a fraction only when the fraction is not
+zero. An `interval` shows as `5 days 12:37:00`, as in psql. A server that does not mark its interval
+columns sends an interval as a plain string, and the shell then shows the ISO-8601 text,
+`P5DT12H37M`. JSON, YAML and CSV always have the ISO-8601 text of both types.
+
 The server can send a warning with a statement that succeeded. The shell shows it under the
 `Query OK` line. Today the server sends one for a time-travel copy that copied no rows, because the
 history at that snapshot can be reclaimed already:
