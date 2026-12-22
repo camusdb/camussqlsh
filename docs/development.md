@@ -5,7 +5,8 @@ the `net10.0` tests, also install the .NET 10 runtime.
 
 The `net11.0` build uses runtime async: the .NET runtime suspends and resumes the async methods, and
 the compiler makes no state machine for them. `Directory.Build.props` turns it on. The `net10.0` build
-and the native binaries do not use it. `TestRuntimeAsync` checks both builds.
+does not use it. `TestRuntimeAsync` checks both builds. The native binaries come from the `net11.0`
+target, so they use runtime async too.
 
 ```shell
 # Build
@@ -40,7 +41,7 @@ and run the smoke test. The smoke test needs the CamusDB server tool. It starts 
 ports, with its data in a temporary folder, and deletes the folder when each check passes.
 
 ```shell
-dotnet publish CamusDb.SqlSh/CamusDb.SqlSh.csproj -c Release -f net10.0 -r osx-arm64 -p:PublishAot=true -p:PackAsTool=false -o out/osx-arm64
+dotnet publish CamusDb.SqlSh/CamusDb.SqlSh.csproj -c Release -f net11.0 -r osx-arm64 -p:PublishAot=true -p:PackAsTool=false -o out/osx-arm64
 dotnet tool install CamusDB.Server --tool-path out/camusdb-server
 python3 scripts/aot_smoke.py --cli out/osx-arm64/CamusDb.SqlSh --server out/camusdb-server/camusdb
 ```

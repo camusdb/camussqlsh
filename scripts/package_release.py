@@ -66,6 +66,8 @@ camus-cli -v
 To install on Windows, extract the zip file and put `camus-cli.exe` in a folder on your `PATH`.
 
 - The Linux binaries need glibc 2.35 or later, for example Ubuntu 22.04 or Debian 12. They do not run on Alpine Linux, because Alpine uses musl and not glibc.
+- The macOS binaries need macOS 14 or later.
+- The x64 binaries need a processor with the x86-64-v2 instruction set (SSE4.2 and POPCNT). Processors made before about 2009 do not have it.
 - The macOS binaries have no Apple Developer ID signature. If a web browser downloads the archive, macOS blocks the binary. Download the archive with `curl` as in the example. Or, after you extract the archive, run `xattr -d com.apple.quarantine camus-cli`.
 - `SHA256SUMS` has the SHA-256 checksum of each archive.
 
