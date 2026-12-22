@@ -1,5 +1,12 @@
 # Development
 
+The projects have two targets: `net10.0` and `net11.0`. To build them, install the .NET 11 SDK. To run
+the `net10.0` tests, also install the .NET 10 runtime.
+
+The `net11.0` build uses runtime async: the .NET runtime suspends and resumes the async methods, and
+the compiler makes no state machine for them. `Directory.Build.props` turns it on. The `net10.0` build
+and the native binaries do not use it. `TestRuntimeAsync` checks both builds.
+
 ```shell
 # Build
 dotnet build CamusDb.SqlSh/CamusDb.SqlSh.csproj
@@ -11,7 +18,7 @@ dotnet test CamusDb.SqlSh.Tests/CamusDb.SqlSh.Tests.csproj
 dotnet test Radline/RadLine.Tests/RadLine.Tests.csproj
 
 # Run from source
-dotnet run --project CamusDb.SqlSh/CamusDb.SqlSh.csproj -- northwind
+dotnet run --project CamusDb.SqlSh/CamusDb.SqlSh.csproj -f net11.0 -- northwind
 
 # Pack into CamusDb.SqlSh/nupkg/ and install the local package
 dotnet pack CamusDb.SqlSh/CamusDb.SqlSh.csproj -c Release
@@ -33,7 +40,7 @@ and run the smoke test. The smoke test needs the CamusDB server tool. It starts 
 ports, with its data in a temporary folder, and deletes the folder when each check passes.
 
 ```shell
-dotnet publish CamusDb.SqlSh/CamusDb.SqlSh.csproj -c Release -r osx-arm64 -p:PublishAot=true -p:PackAsTool=false -o out/osx-arm64
+dotnet publish CamusDb.SqlSh/CamusDb.SqlSh.csproj -c Release -f net10.0 -r osx-arm64 -p:PublishAot=true -p:PackAsTool=false -o out/osx-arm64
 dotnet tool install CamusDB.Server --tool-path out/camusdb-server
 python3 scripts/aot_smoke.py --cli out/osx-arm64/CamusDb.SqlSh --server out/camusdb-server/camusdb
 ```
@@ -72,8 +79,8 @@ steps:
 1. It checks that the tag and `<Version>` have the same version.
 2. It calls the Native AOT workflow for the tag, so each binary passes the smoke test before the
    release gets it.
-3. At the same time, it runs the unit tests for the tag and packs the .NET tool. It installs the tool
-   from the package and runs `camus-cli -v`.
+3. At the same time, it runs the unit tests for the tag and packs the .NET tool. It installs the
+   `net10.0` build and the `net11.0` build from the package and runs `camus-cli -v` with each one.
 4. It packs each binary with `LICENSE` and `README.md` into an archive (`scripts/package_release.py`).
    It also writes `SHA256SUMS` and the release notes.
 5. It runs `camus-cli -v` from the Linux x64 archive.

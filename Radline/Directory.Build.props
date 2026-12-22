@@ -1,4 +1,7 @@
 <Project>
+  <!-- Turns on runtime async for net11.0. MSBuild reads only the nearest Directory.Build.props. -->
+  <Import Project="..\Directory.Build.props" />
+
   <PropertyGroup Label="Settings">
     <Deterministic>true</Deterministic>
     <LangVersion>latest</LangVersion>

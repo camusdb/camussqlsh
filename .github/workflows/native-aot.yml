@@ -122,9 +122,12 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
+      # Only the .NET 11 SDK restores the net11.0 target of the projects. The binary is a net10.0 build.
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       - uses: actions/setup-python@v7
         with:
@@ -141,7 +144,7 @@ jobs:
       - name: Publish
         run: >
           dotnet publish CamusDb.SqlSh/CamusDb.SqlSh.csproj
-          -c Release -r ${{ matrix.rid }}
+          -c Release -f net10.0 -r ${{ matrix.rid }}
           -p:PublishAot=true -p:PackAsTool=false
           -o out/${{ matrix.rid }}
 

@@ -172,9 +172,12 @@ jobs:
         with:
           ref: refs/tags/${{ needs.check.outputs.tag }}
 
+      # The .NET 11 SDK builds the net11.0 target. The .NET 10 runtime runs the net10.0 tests.
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       - name: Test the shell
         run: dotnet test CamusDb.SqlSh.Tests/CamusDb.SqlSh.Tests.csproj -c Release
@@ -188,7 +191,8 @@ jobs:
           -c Release -p:ContinuousIntegrationBuild=true
           -o "$RUNNER_TEMP/nupkg"
 
-      # --source replaces nuget.org, so the tool comes from the package of this run.
+      # --source replaces nuget.org, so the tool comes from the package of this run. The package has a
+      # build for .NET 10 and a build for .NET 11, and each one must start.
       - name: Check the package
         run: |
           package="$RUNNER_TEMP/nupkg/CamusDB.SqlSh.$VERSION.nupkg"
@@ -197,14 +201,16 @@ jobs:
             ls -l "$RUNNER_TEMP/nupkg"
             exit 1
           fi
-          dotnet tool install CamusDB.SqlSh --version "$VERSION" \
-            --source "$RUNNER_TEMP/nupkg" --tool-path "$RUNNER_TEMP/tool"
-          output=$("$RUNNER_TEMP/tool/camus-cli" -v)
-          echo "$output"
-          if ! grep -qF "CamusDB SQL Shell $VERSION" <<< "$output"; then
-            echo "::error::camus-cli -v from the package does not print version $VERSION."
-            exit 1
-          fi
+          for framework in net10.0 net11.0; do
+            dotnet tool install CamusDB.SqlSh --version "$VERSION" --framework "$framework" \
+              --source "$RUNNER_TEMP/nupkg" --tool-path "$RUNNER_TEMP/tool-$framework"
+            output=$("$RUNNER_TEMP/tool-$framework/camus-cli" -v)
+            echo "$output"
+            if ! grep -qF "CamusDB SQL Shell $VERSION" <<< "$output"; then
+              echo "::error::camus-cli -v from the $framework build of the package does not print version $VERSION."
+              exit 1
+            fi
+          done
 
       # The name must not start with camus-cli-: the release job downloads the artifacts camus-cli-*.
       - uses: actions/upload-artifact@v7

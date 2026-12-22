@@ -69,7 +69,7 @@ To install on Windows, extract the zip file and put `camus-cli.exe` in a folder 
 - The macOS binaries have no Apple Developer ID signature. If a web browser downloads the archive, macOS blocks the binary. Download the archive with `curl` as in the example. Or, after you extract the archive, run `xattr -d com.apple.quarantine camus-cli`.
 - `SHA256SUMS` has the SHA-256 checksum of each archive.
 
-The shell is also a .NET tool on NuGet. With .NET 10, install it with `dotnet tool install --global CamusDB.SqlSh`.
+The shell is also a .NET tool on NuGet. With the .NET 10 or 11 SDK, install it with `dotnet tool install --global CamusDB.SqlSh`.
 """
 
 

@@ -59,7 +59,8 @@ makes `Invoke-WebRequest` slow in Windows PowerShell 5.1.
 
 ## .NET tool
 
-With .NET 10, you can also install the shell as a .NET tool:
+With the .NET 10 or 11 SDK, you can also install the shell as a .NET tool. The package
+has one build for .NET 10 and one build for .NET 11, and the SDK installs the build that fits.
 
 ```shell
 dotnet tool install --global CamusDB.SqlSh     # or: dotnet tool update --global CamusDB.SqlSh
