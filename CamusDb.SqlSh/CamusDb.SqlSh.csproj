@@ -12,7 +12,7 @@
     <ToolCommandName>camus-cli</ToolCommandName>
     <PackageOutputPath>./nupkg</PackageOutputPath>
     <PackageId>CamusDB.SqlSh</PackageId>
-    <Version>0.20.6</Version>
+    <Version>0.20.7</Version>
     <Description>camus-cli is a command-line interface for interacting with CamusDB</Description>
     <Authors>CamusDB</Authors>
     <Company>CamusDB</Company>    
