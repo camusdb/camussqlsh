@@ -92,16 +92,16 @@ internal static class BackupRows
         ["coordinator_node"] = Text(info.CoordinatorNode),
     };
 
-    private static ColumnValue Null => new() { Type = ColumnType.Null };
+    internal static ColumnValue Null => new() { Type = ColumnType.Null };
 
-    private static ColumnValue Text(string? value) =>
+    internal static ColumnValue Text(string? value) =>
         string.IsNullOrEmpty(value) ? Null : new() { Type = ColumnType.String, StrValue = value };
 
-    private static ColumnValue Number(long value) => new() { Type = ColumnType.Integer64, LongValue = value };
+    internal static ColumnValue Number(long value) => new() { Type = ColumnType.Integer64, LongValue = value };
 
     private static ColumnValue Utc(DateTime value) =>
         Text(value.ToString("yyyy-MM-ddTHH:mm:ss.FFFFFFF'Z'", CultureInfo.InvariantCulture));
 
-    private static ColumnValue EpochMs(long? value) =>
+    internal static ColumnValue EpochMs(long? value) =>
         value is { } ms ? Utc(DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime) : Null;
 }

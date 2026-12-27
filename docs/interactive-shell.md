@@ -17,6 +17,7 @@ The shell runs these commands itself. All other text goes to the server as SQL.
 | `\dp [pattern]`, `\dp+ [pattern]` | List the procedures that `CALL` can run. See [Inline functions, procedures and triggers](#inline-functions-procedures-and-triggers). |
 | `\de [pattern]`, `\de+ [pattern]` | List the schema editions. See [Schema editions](#schema-editions). |
 | `\l` | List the databases. This is the same as `show databases`. |
+| `\stats` | Show the disk, CPU and memory of each node. See [Node stats](#node-stats). |
 | `show prepared [sql]`, `\prepared` | Show the statements that the driver keeps prepared. |
 | `\plan [flow\|table]` | Set how `EXPLAIN` shows a plan. See [Query plans](output.md#query-plans-explain). |
 | `\export csv\|json\|yaml [to <file>] <query>` | Write the rows of a query to a file. See [Exporting](output.md#exporting-a-result-set). |
@@ -25,7 +26,8 @@ The shell runs these commands itself. All other text goes to the server as SQL.
 | `help`, `\h`, `\?`, `?`, `/help` | List the shell commands. |
 | `exit`, `quit`, `\q`, `/quit`, `/exit` | Leave the shell. |
 
-A `/` prefix is the same as `\` for `\d`, `\df`, `\dp`, `\de`, `\l`, `\plan` and `\export`.
+A `/` prefix is the same as `\` for `\d`, `\df`, `\dp`, `\de`, `\l`, `\plan`, `\stats` and
+`\export`.
 
 ## Switching databases
 
@@ -358,6 +360,52 @@ Notes:
   statement, for `complete edition`, for `rollback edition` and for `analyze`, the shell waits up to one
   hour. For other statements, the limit is 60 seconds.
 - `rollback edition` shows a warning that names the objects that it dropped.
+
+## Node stats
+
+`\stats` shows the disk, CPU and memory of the server. It uses the node stats call of the server
+(`GET /v1/admin/stats`, or `GetNodeStats` with `Protocol=grpc`), so the credentials and the TLS
+settings of the connection apply.
+
+```text
+camus> \stats
+       Address: http://localhost:5095
+          Node: 1 (standalone, Raft endpoint localhost:7070)
+       Version: 0.20.5
+        Uptime: 2.03:14:05
+           CPU: 1.82% of 8 processors, average of 60 s
+  Load Average: 3.00, 3.19, 3.42 (1, 5, 15 min)
+Process Memory: 161.25 MB
+       GC Heap: 11.11 MB (12.34 MB committed, no limit)
+   Host Memory: 2.64 GB available of 8 GB
+     Data Disk: 95.64 GB available of 228.27 GB
+     Data Path: /var/lib/camusdb (mount point /)
+    Data Files: 272.74 KB
+  Minimum Free: 64 MB (writes stop below this)
+
+1 nodes in set (00:00:00.011)
+```
+
+- A node answers for itself only. The shell asks each node of the `Endpoint=` list. If a node gives
+  no stats, the shell shows the other nodes and then an error, and `-e` exits with status `1`.
+- With authentication on, the account must be a superuser or have the `MONITOR` privilege:
+  `GRANT MONITOR ON *.* TO <user>`.
+- The command needs no current database. It works at the prompt, in script files and with `-e`, but
+  not in `--tui`.
+- `unknown` is a value that the node cannot read. A line below the fields gives the reason.
+- A red line tells when the node blocks writes because the disk is too full.
+
+With `-e` or `-f`, [`--format json` or `--format yaml`](output.md#json-and-yaml) gives one row for each
+node. The sizes are in bytes, and a value that the node cannot read is `null`. `disks` and `errors`
+are arrays:
+
+```shell
+camus-cli -e '\stats' --format json | jq '.[] | {address, free: .disks[0].available_bytes}'
+```
+
+For the meaning of each value, see
+[Node stats](https://github.com/camusdb/camusdb/blob/main/docs/node-stats.md) in the server documentation.
+For the counters of the engine, use `show engine stats`.
 
 ## Prepared statements
 

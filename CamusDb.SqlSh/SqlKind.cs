@@ -322,6 +322,13 @@ internal static class SqlKind
         return IsSlashCommand(sql, "export", out arguments);
     }
 
+    // The shell's `\stats` (or `/stats`) command, which shows the disk, the CPU and the memory of each node
+    // of the connection. `arguments` is the text after the command, empty when there is none.
+    internal static bool IsNodeStatsCommand(string sql, out string arguments)
+    {
+        return IsSlashCommand(sql, "stats", out arguments);
+    }
+
     // The shell's psql-style `\d` family (or `/d`): `\d` lists the relations, `\d <name>` describes one,
     // and `\dt`, `\dv`, `\dm`, `\ds` and `\di` list the tables, views, materialized views, sequences and
     // indexes. The letters combine, as in `\dtv`. A `+` after the letters, as in `\d+ robots`, adds the

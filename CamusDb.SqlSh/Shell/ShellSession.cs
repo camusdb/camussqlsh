@@ -119,6 +119,14 @@ internal sealed class ShellSession
             return;
         }
 
+        // The node stats have no SQL form either. They need no database, and they only read.
+        if (IsNodeStatsCommand(sql, out string nodeStatsArguments))
+        {
+            await RunCancellableAsync(
+                token => NodeStatsCommand.ExecuteAsync(Connection, nodeStatsArguments, resultWriter, token), fromPrompt, write: false);
+            return;
+        }
+
         // The export is the shell's too: the server sends the rows as for any query, and the shell writes
         // them to a file. Handled here, so a script file and -e can export too.
         if (IsExportCommand(sql, out string exportArguments))

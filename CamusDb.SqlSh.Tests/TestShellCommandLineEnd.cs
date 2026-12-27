@@ -37,6 +37,8 @@ public sealed class TestShellCommandLineEnd
         "/dp+ trans*",
         "\\l",
         "\\l+",
+        "\\stats",
+        "/stats",
         "\\?",
         "use shop",
         "USE `order details`",

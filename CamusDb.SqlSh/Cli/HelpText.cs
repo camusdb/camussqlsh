@@ -114,6 +114,8 @@ internal static class HelpText
         AnsiConsole.MarkupLine("  [cyan]\\de[/] [[pattern]]               List the schema editions of the current database;");
         AnsiConsole.MarkupLine("                                [cyan]\\de+[/] adds times and the changes of a migration");
         AnsiConsole.MarkupLine("  [cyan]\\l[/]                          List the databases, like [cyan]show databases[/]");
+        AnsiConsole.MarkupLine("  [cyan]\\stats[/]                      The disk, CPU and memory of each node of the connection.");
+        AnsiConsole.MarkupLine("                                Needs a superuser or MONITOR. [cyan]/stats[/] also works");
         AnsiConsole.MarkupLine("  [cyan]show prepared[/] [[sql]]         What the driver keeps prepared; with SQL, whether that");
         AnsiConsole.MarkupLine("                                statement is prepared (alias: [cyan]\\prepared[/])");
         AnsiConsole.MarkupLine("  [cyan]\\plan[/] [[flow|table]]          How EXPLAIN shows a plan: a flow from the source to");

@@ -131,14 +131,18 @@ internal static partial class EndpointFailover
         foreach (Exception failure in failures)
             message.Append($"\n  {CodeOf(failure)}: {failure.Message}");
 
-        // One code for all the failures stays. Different codes become the code of a transport failure.
-        List<string?> codes = failures.Select(f => (f as CamusException)?.Code).Distinct().ToList();
-        string code = codes is [{ } only] ? only : TransportFailure;
-
-        return new CamusException(code, message.ToString());
+        return new CamusException(CommonCode(failures), message.ToString());
     }
 
-    private static string CodeOf(Exception ex)
+    // One code for all the failures stays. Different codes become the code of a transport failure.
+    internal static string CommonCode(IEnumerable<Exception> failures)
+    {
+        List<string?> codes = failures.Select(f => (f as CamusException)?.Code).Distinct().ToList();
+
+        return codes is [{ } only] ? only : TransportFailure;
+    }
+
+    internal static string CodeOf(Exception ex)
     {
         return ex is CamusException camus ? camus.Code : ex.GetType().Name;
     }

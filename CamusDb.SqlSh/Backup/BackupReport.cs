@@ -94,7 +94,7 @@ internal static class BackupReport
             Markup.Escape(dataRoot));
     }
 
-    private static void WriteFields(List<(string Name, string Value)> fields)
+    internal static void WriteFields(List<(string Name, string Value)> fields)
     {
         int nameWidth = fields.Max(f => f.Name.Length);
 
@@ -255,7 +255,7 @@ internal static class BackupReport
     private static string FormatEpochMs(long epochMs)
         => DateTimeOffset.FromUnixTimeMilliseconds(epochMs).UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
 
-    private static string FormatBytes(long bytes)
+    internal static string FormatBytes(long bytes)
     {
         string[] units = ["B", "KB", "MB", "GB", "TB", "PB"];
 

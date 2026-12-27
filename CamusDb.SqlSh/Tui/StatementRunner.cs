@@ -179,6 +179,13 @@ internal sealed class StatementRunner
             return;
         }
 
+        // The node stats are fields and a table for each node, which the grid cannot show.
+        if (IsNodeStatsCommand(sql, out _))
+        {
+            log.Add("\\stats is only available at the prompt, not in --tui");
+            return;
+        }
+
         // The refusal stops the run, as a failed statement does. The server did not see the statement,
         // so an open transaction stays open.
         if (_context.ReadOnly)

@@ -752,6 +752,8 @@ internal static class SqlVocabulary
         "/export",
         "\\plan",
         "/plan",
+        "\\stats",
+        "/stats",
         "\\prepared",
         "\\h",
         "/help",

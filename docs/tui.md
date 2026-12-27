@@ -113,8 +113,8 @@ The catalog loads again after a statement that changes tables or databases in th
 | `Option+Backspace`, `Ctrl+W` | Delete the word before the cursor. |
 | `Ctrl+N` / `Ctrl+P` | Go to the next or previous completion. `Tab` changes panes. |
 
-The editor accepts the same input as the prompt, but `backup` works at the prompt only. `use`
-connects again and loads the catalog again.
+The editor accepts the same input as the prompt, but `backup` and `\stats` work at the prompt
+only. `use` connects again and loads the catalog again.
 
 ## Query Results
 
