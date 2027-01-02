@@ -92,8 +92,9 @@ camus-cli demo -e "select id, name from users" --format json | jq '.[].name'
 - Each statement that returns rows gives one document: a JSON array of objects, or a YAML sequence
   of mappings. `---` separates YAML documents. No rows gives `[]`. A statement such as
   `create table` gives no document.
-- The `backup` commands and `\stats` also give a document. See [Backups](backups.md#json-and-yaml) and
-  [Node stats](interactive-shell.md#node-stats).
+- The `backup` commands, `\stats` and `\l` also give a document. See [Backups](backups.md#json-and-yaml),
+  [Node stats](interactive-shell.md#node-stats) and
+  [Listing databases](interactive-shell.md#listing-databases).
 - `\G` has no effect. Without `-e` or `-f`, these formats are an error.
 
 | SQL type | JSON | YAML |

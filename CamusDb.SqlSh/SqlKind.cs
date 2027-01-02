@@ -388,6 +388,7 @@ internal static class SqlKind
         return IsDescribeListCommand(sql, "de", out verbose, out pattern);
     }
 
+    // `name` is a regular expression for the name of the command.
     private static bool IsDescribeListCommand(string sql, string name, out bool verbose, out string? pattern)
     {
         Match match = Regex.Match(
@@ -400,10 +401,11 @@ internal static class SqlKind
         return match.Success;
     }
 
-    // The psql-style `\l` (or `/l`), which lists the databases like SHOW DATABASES.
-    internal static bool IsListDatabasesCommand(string sql)
+    // The psql-style `\l [pattern]` and `\list [pattern]` (or `/l` and `/list`), which list the databases from
+    // SHOW DATABASES. `\l+` and `\list+` add the parent, the aliases and the comment of each database.
+    internal static bool IsListDatabasesCommand(string sql, out bool verbose, out string? pattern)
     {
-        return Regex.IsMatch(sql.Trim().TrimEnd(';').Trim(), """^[\\/]l\+?$""");
+        return IsDescribeListCommand(sql, "l(?:ist)?", out verbose, out pattern);
     }
 
     // A shell command that starts with a backslash, the psql way, or with a slash, the way other

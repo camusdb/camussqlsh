@@ -113,7 +113,8 @@ internal static class HelpText
         AnsiConsole.MarkupLine("                                [cyan]\\dp+[/] adds the compile state and the source");
         AnsiConsole.MarkupLine("  [cyan]\\de[/] [[pattern]]               List the schema editions of the current database;");
         AnsiConsole.MarkupLine("                                [cyan]\\de+[/] adds times and the changes of a migration");
-        AnsiConsole.MarkupLine("  [cyan]\\l[/]                          List the databases, like [cyan]show databases[/]");
+        AnsiConsole.MarkupLine("  [cyan]\\l[/] [[pattern]]                List the databases; [cyan]\\l+[/] adds the parent,");
+        AnsiConsole.MarkupLine("                                the aliases and the comment (alias: [cyan]\\list[/])");
         AnsiConsole.MarkupLine("  [cyan]\\stats[/]                      The disk, CPU and memory of each node of the connection.");
         AnsiConsole.MarkupLine("                                Needs a superuser or MONITOR. [cyan]/stats[/] also works");
         AnsiConsole.MarkupLine("  [cyan]show prepared[/] [[sql]]         What the driver keeps prepared; with SQL, whether that");

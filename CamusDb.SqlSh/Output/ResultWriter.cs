@@ -36,6 +36,13 @@ internal sealed class ResultWriter
         return true;
     }
 
+    // Writes rows that the shell made itself as one vertical block for each row, for \G.
+    public static void WriteVerticalRows(IReadOnlyList<Dictionary<string, ColumnValue>> rows)
+    {
+        for (int i = 0; i < rows.Count; i++)
+            WriteVerticalRow(rows[i], i + 1);
+    }
+
     // Writes every row of `reader` as one table, or as one vertical block per row for \G, and returns
     // the row count. Writes nothing when the reader has no rows. With --format json|yaml, the rows go to
     // stdout as one document instead, and \G has no effect.

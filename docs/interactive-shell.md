@@ -16,7 +16,7 @@ The shell runs these commands itself. All other text goes to the server as SQL.
 | `\df [pattern]`, `\df+ [pattern]` | List the inline functions. See [Inline functions, procedures and triggers](#inline-functions-procedures-and-triggers). |
 | `\dp [pattern]`, `\dp+ [pattern]` | List the procedures that `CALL` can run. See [Inline functions, procedures and triggers](#inline-functions-procedures-and-triggers). |
 | `\de [pattern]`, `\de+ [pattern]` | List the schema editions. See [Schema editions](#schema-editions). |
-| `\l` | List the databases. This is the same as `show databases`. |
+| `\l [pattern]`, `\l+ [pattern]` | List the databases. `\list` is the same command. See [Listing databases](#listing-databases). |
 | `\stats` | Show the disk, CPU and memory of each node. See [Node stats](#node-stats). |
 | `show prepared [sql]`, `\prepared` | Show the statements that the driver keeps prepared. |
 | `\plan [flow\|table]` | Set how `EXPLAIN` shows a plan. See [Query plans](output.md#query-plans-explain). |
@@ -26,7 +26,7 @@ The shell runs these commands itself. All other text goes to the server as SQL.
 | `help`, `\h`, `\?`, `?`, `/help` | List the shell commands. |
 | `exit`, `quit`, `\q`, `/quit`, `/exit` | Leave the shell. |
 
-A `/` prefix is the same as `\` for `\d`, `\df`, `\dp`, `\de`, `\l`, `\plan`, `\stats` and
+A `/` prefix is the same as `\` for `\d`, `\df`, `\dp`, `\de`, `\l`, `\list`, `\plan`, `\stats` and
 `\export`.
 
 ## Switching databases
@@ -73,6 +73,47 @@ alter database store drop alias shop;
   current database, and `show database` shows the real name.
 - These three statements need no current database. They run outside an open transaction.
 - `show tables from <database>` and `show statement stats` also need no current database.
+
+## Listing databases
+
+`\l` lists the databases that you can see, in the order of their names. `\list` is the same command, as in
+psql. A pattern can have the `*` and `?` wildcards, and the match is not case-sensitive.
+
+`\l+` and `\list+` add these columns:
+
+| Column | Value |
+| --- | --- |
+| `Parent` | The database that `create database … branch from` named. Empty for a database that is not a branch, and for a parent that you cannot see. |
+| `Aliases` | The [aliases](#database-aliases) of the database. |
+| `Description` | The comment that `comment on database` set. |
+
+```text
+camus> \l+
+List of databases
+┌───────────┬────────┬─────────┬─────────────┐
+│ Name      │ Parent │ Aliases │ Description │
+├───────────┼────────┼─────────┼─────────────┤
+│ feature_x │ store  │         │             │
+│ store     │        │ shop    │ Main store  │
+└───────────┴────────┴─────────┴─────────────┘
+2 rows in set (00:00:00.0845054)
+```
+
+- The commands need no current database. They work at the prompt, in script files and with `-e`.
+- `\l` sends one statement. `\l+` sends two more statements for each database in the list, so a pattern
+  makes it faster on a server with many databases.
+- The description needs the `SELECT` privilege on the whole database. Without it, the database stays in the
+  list, and a line below the table shows the error.
+- psql also shows the owner, the encoding and the size. The server has no statement that gives these values
+  for a database.
+
+With `-e` or `-f`, [`--format json` or `--format yaml`](output.md#json-and-yaml) gives one row for each
+database. `\l` gives the same fields as `show databases`. `\l+` adds `Parent`, `Aliases` and `Description`.
+`Aliases` is an array, and a database with no parent or no description has `null`:
+
+```shell
+camus-cli -e '\l+' --format json | jq '.[] | select(.Parent == "store") | .Database'
+```
 
 ## Describing objects
 

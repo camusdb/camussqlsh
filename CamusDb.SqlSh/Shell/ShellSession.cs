@@ -135,10 +135,15 @@ internal sealed class ShellSession
             return;
         }
 
-        // `\l` is SHOW DATABASES under its psql name, so it needs no database either.
-        if (IsListDatabasesCommand(sql))
+        // `\l` and `\list` list the databases of the server, so they need no current database either. `\l+`
+        // sends statements for each database, so a cancel can stop it.
+        if (IsListDatabasesCommand(sql, out bool databasesVerbose, out string? databasesPattern))
         {
-            await ExecuteStatement("show databases", vertical);
+            await RunCancellableAsync(async token =>
+            {
+                await using CamusConnection endpoint = await OpenEndpointConnectionAsync();
+                await ListDatabasesCommand.ExecuteAsync(endpoint, databasesVerbose, databasesPattern, vertical, resultWriter, token);
+            }, fromPrompt, write: false);
             return;
         }
 

@@ -835,7 +835,7 @@ internal static class DescribeCommand
 
     // Writes the title on its own line, then returns the table to fill. A Spectre table title wraps
     // to the width of the table, and a narrow table would break `Materialized view "x"` in two.
-    private static Table StartTable(string title)
+    internal static Table StartTable(string title)
     {
         AnsiConsole.MarkupLine("[bold]{0}[/]", Markup.Escape(title));
 
@@ -845,7 +845,7 @@ internal static class DescribeCommand
         };
     }
 
-    private static async Task<List<Dictionary<string, ColumnValue>>> QueryAsync(CamusConnection connection, string sql)
+    internal static async Task<List<Dictionary<string, ColumnValue>>> QueryAsync(CamusConnection connection, string sql, CancellationToken token = default)
     {
         await using CamusCommand cmd = connection.CreateSelectCommand(sql);
 
@@ -853,7 +853,7 @@ internal static class DescribeCommand
 
         // A describe runs outside the open transaction, so a query that did not reach a server goes to
         // the next endpoint.
-        CamusDataReader reader = await EndpointFailover.RunAsync(connection, transaction: null, () => cmd.ExecuteReaderAsync(), CancellationToken.None);
+        CamusDataReader reader = await EndpointFailover.RunAsync(connection, transaction: null, () => cmd.ExecuteReaderAsync(token), token);
 
         List<Dictionary<string, ColumnValue>> rows = [];
 
@@ -871,7 +871,7 @@ internal static class DescribeCommand
         return value is null || value == "NULL" ? "" : value;
     }
 
-    private static string? Text(Dictionary<string, ColumnValue> row, string column)
+    internal static string? Text(Dictionary<string, ColumnValue> row, string column)
     {
         return row.TryGetValue(column, out ColumnValue value) ? Text(value) : null;
     }
@@ -932,7 +932,7 @@ internal static class DescribeCommand
             : value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
-    private static string Quote(string name) => "`" + name.Replace("`", "``") + "`";
+    internal static string Quote(string name) => "`" + name.Replace("`", "``") + "`";
 
     // A psql pattern: `*` is any run of characters and `?` is one character. A name in backticks or
     // double quotes is taken as it is, with no wildcards. CamusDB names are not case-sensitive, so
